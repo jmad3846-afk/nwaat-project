@@ -1591,7 +1591,7 @@ td strong {
 }
 .invoice-line {
   display: grid;
-  grid-template-columns: minmax(180px, 2fr) minmax(100px, 1fr) minmax(130px, 1fr) auto auto;
+  grid-template-columns: minmax(180px, 2fr) repeat(3, minmax(110px, 1fr)) auto auto;
   align-items: end;
   gap: 12px;
   padding: 14px;
@@ -1644,6 +1644,106 @@ td strong {
   font-weight: 900;
   direction: ltr;
   unicode-bidi: isolate;
+}
+.profit-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.profit-header p {
+  margin: 7px 0 0;
+}
+.profit-period {
+  min-width: 190px;
+}
+.net-profit-card {
+  text-align: center;
+  border-color: rgba(var(--ok-rgb), 0.42);
+  background: linear-gradient(145deg, rgba(var(--ok-rgb), 0.13), var(--panel));
+}
+.net-profit-card span,
+.net-profit-card small {
+  display: block;
+  color: var(--muted);
+  font-weight: 700;
+}
+.net-profit-card strong {
+  display: block;
+  margin: 7px 0;
+  color: var(--ok);
+  font-size: 42px;
+  font-weight: 900;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.income-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.income-section {
+  min-width: 0;
+}
+.income-section-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  color: var(--accent);
+}
+.income-section-title h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.expense-section .income-section-title {
+  color: var(--bad);
+}
+.income-row,
+.income-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.income-row span,
+.income-total span {
+  font-weight: 700;
+}
+.income-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+.income-row strong,
+.income-total strong {
+  direction: ltr;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.expense-section .income-row strong {
+  color: var(--bad);
+}
+.income-total {
+  margin-top: 4px;
+  border-bottom: 0;
+  font-size: 15px;
+}
+.income-total strong {
+  font-size: 18px;
+}
+.cash-note {
+  color: var(--muted);
+  border-top: 1px dashed var(--line-strong);
+}
+.income-details {
+  margin-top: 10px;
 }
 
 .reward-grid {
@@ -1901,6 +2001,9 @@ td strong {
     gap: 12px;
   }
   .cashbox-grid {
+    grid-template-columns: 1fr;
+  }
+  .income-summary-grid {
     grid-template-columns: 1fr;
   }
   .invoice-line {

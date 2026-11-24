@@ -59,6 +59,18 @@ export type Cashbox = {
   }>;
 };
 export type ProfitReport = {
+  period?: { from: string | null; to: string | null };
+  revenues?: {
+    sales: { total: number; count: number; details: Array<{ id: number; number: string | null; name: string | null; total: number; date: string }> };
+    repairs: { total: number; count: number; details: Array<{ id: number; number: string | null; name: string | null; total: number; date: string }> };
+  };
+  expenses?: {
+    sold_goods_cost: number;
+    repair_parts_cost: number;
+    operating: number;
+    inventory_purchases_cash: number;
+    details: Array<{ category: string; description: string | null; amount: number; date: string }>;
+  };
   sales_revenue: number;
   sales_cost: number;
   repair_revenue: number;

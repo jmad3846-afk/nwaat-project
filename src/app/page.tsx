@@ -262,6 +262,11 @@ export default function Home() {
     if (user) await refresh(user);
   };
 
+  const loadProfits = async (from?: string, to?: string) => {
+    const query = from && to ? `?from=${from}&to=${to}` : "";
+    setProfits(await api<ProfitReport>(`/accounting/profits${query}`));
+  };
+
   if (loading)
     return (
       <main className="loading-screen" dir="rtl">
@@ -870,6 +875,7 @@ export default function Home() {
                                   await api(`/inventory/${p.id}`, "PUT", {
                                     ...p,
                                     stock_quantity: Number(v.qty),
+                                    sale_price: Number(v.sale_price),
                                   });
                                 })}
                               >
@@ -880,6 +886,16 @@ export default function Home() {
                                   type="number"
                                   min="0"
                                   defaultValue={p.stock_quantity}
+                                  readOnly={!!settings?.inventory_locked_at}
+                                />
+                                <input
+                                  aria-label="سعر البيع"
+                                  className="input"
+                                  name="sale_price"
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  defaultValue={p.sale_price}
                                 />
                                 <button
                                   disabled={busy}
@@ -994,7 +1010,13 @@ export default function Home() {
           })} />
         )}
 
-        {tab === "profits" && admin && profits && <ProfitPanel report={profits} />}
+        {tab === "profits" && admin && profits && (
+          <ProfitPanel
+            report={profits}
+            busy={busy}
+            onFilter={(from, to) => void run(() => loadProfits(from, to))}
+          />
+        )}
 
         {tab === "rewards" && (admin || tech) && (
           <div className="form-section">
@@ -1998,7 +2020,7 @@ function BrandSelect() {
 }
 
 type InvoiceKind = "purchase" | "sale" | "purchase_return" | "sale_return";
-type InvoiceLineDraft = { inventory_item_id: number; quantity: number; unit_price: number };
+type InvoiceLineDraft = { inventory_item_id: number; quantity: number; unit_price: number; sale_price: number };
 
 function AccountingWorkspace({
   parts,
@@ -2018,7 +2040,7 @@ function AccountingWorkspace({
   const [rate, setRate] = useState(1);
   const [originalId, setOriginalId] = useState("");
   const [lines, setLines] = useState<InvoiceLineDraft[]>([
-    { inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.unit_cost || 0) },
+    { inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.unit_cost || 0), sale_price: Number(parts[0]?.sale_price || 0) },
   ]);
   const isReturn = kind.endsWith("_return");
   const originalType = kind === "purchase_return" ? "purchase" : "sale";
@@ -2028,7 +2050,7 @@ function AccountingWorkspace({
   const selectKind = (next: InvoiceKind) => {
     setKind(next);
     setOriginalId("");
-    setLines([{ inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.[next === "sale" || next === "sale_return" ? "sale_price" : "unit_cost"] || 0) }]);
+    setLines([{ inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.[next === "sale" || next === "sale_return" ? "sale_price" : "unit_cost"] || 0), sale_price: Number(parts[0]?.sale_price || 0) }]);
   };
 
   const setProduct = (index: number, itemId: number) => {
@@ -2037,6 +2059,7 @@ function AccountingWorkspace({
       ...line,
       inventory_item_id: itemId,
       unit_price: Number(item?.[kind === "sale" || kind === "sale_return" ? "sale_price" : "unit_cost"] || 0),
+      sale_price: Number(item?.sale_price || 0),
     } : line));
   };
 
@@ -2048,6 +2071,7 @@ function AccountingWorkspace({
         inventory_item_id: line.inventory_item_id,
         quantity: line.quantity,
         unit_price: Number(line.unit_price),
+        sale_price: Number(parts.find((part) => part.id === line.inventory_item_id)?.sale_price || 0),
       })));
     }
   };
@@ -2094,12 +2118,13 @@ function AccountingWorkspace({
               <label className="field"><span>المادة</span><select className="input" value={line.inventory_item_id} onChange={(e) => setProduct(index, Number(e.target.value))}>{parts.map((part) => <option key={part.id} value={part.id}>{part.name} · {part.sku}</option>)}</select></label>
               <Field label="الكمية" name={`qty-${index}`} type="number" min="1" value={String(line.quantity)} onChange={(e) => setLines((current) => current.map((x, i) => i === index ? { ...x, quantity: Number(e.target.value) } : x))} required />
               <Field label="السعر الإفرادي" name={`price-${index}`} type="number" value={String(line.unit_price)} onChange={(e) => setLines((current) => current.map((x, i) => i === index ? { ...x, unit_price: Number(e.target.value) } : x))} required />
+              {kind === "purchase" && <Field label="سعر البيع" name={`sale-price-${index}`} type="number" value={String(line.sale_price)} onChange={(e) => setLines((current) => current.map((x, i) => i === index ? { ...x, sale_price: Number(e.target.value) } : x))} required />}
               <strong className="invoice-line-total">{money(line.quantity * line.unit_price)}</strong>
               <button type="button" className="btn btn-danger btn-sm" disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_, i) => i !== index))}>حذف</button>
             </div>
           ))}
         </div>
-        <div className="form-actions"><button type="button" className="btn btn-muted" onClick={() => setLines((current) => [...current, { inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: 0 }])}><Plus size={15} /> إضافة بند</button></div>
+        <div className="form-actions"><button type="button" className="btn btn-muted" onClick={() => setLines((current) => [...current, { inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: 0, sale_price: Number(parts[0]?.sale_price || 0) }])}><Plus size={15} /> إضافة بند</button></div>
         <div className="invoice-total"><span>إجمالي الفاتورة</span><strong>{money(total)} {currency}</strong></div>
         <button className="btn btn-gold" disabled={busy || !parts.length}><CheckCircle2 size={16} /> اعتماد الفاتورة وتحديث المخزون والصندوق</button>
       </form>
@@ -2133,15 +2158,71 @@ function CashboxPanel({
   );
 }
 
-function ProfitPanel({ report }: { report: ProfitReport }) {
-  const values = [
-    ["إيرادات المبيعات", report.sales_revenue],
-    ["تكلفة المبيعات", -report.sales_cost],
-    ["إيرادات الإصلاحات", report.repair_revenue],
-    ["تكلفة قطع الإصلاح", -report.repair_parts_cost],
-    ["المصاريف والأجور", -report.expenses_and_wages],
+function ProfitPanel({
+  report,
+  busy,
+  onFilter,
+}: {
+  report: ProfitReport;
+  busy: boolean;
+  onFilter: (from?: string, to?: string) => void;
+}) {
+  const [period, setPeriod] = useState("all");
+  const revenues = report.revenues;
+  const expenses = report.expenses;
+  const applyPeriod = (value: string) => {
+    setPeriod(value);
+    if (value === "all") return onFilter();
+    const today = new Date();
+    const end = today.toISOString().slice(0, 10);
+    const start = value === "today"
+      ? end
+      : new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
+    onFilter(start, end);
+  };
+  const revenueRows = [
+    ["مبيعات القطع", revenues?.sales.total ?? report.sales_revenue, revenues?.sales.count ?? 0],
+    ["إيرادات الإصلاحات", revenues?.repairs.total ?? report.repair_revenue, revenues?.repairs.count ?? 0],
   ] as const;
-  return <div className="form-section"><section className="card card-pad"><p className="eyebrow">خاص بالAdmin</p><h2 className="card-title" style={{ fontSize: 22 }}>الأرباح الصافية</h2><div className="profit-total">{money(report.net_profit)}</div></section><div className="stats-grid">{values.map(([label, value]) => <StatCard key={label} icon={TrendingUp} label={label} value={Number(value)} hint="محسوب بالدولار" accent={value >= 0} />)}</div></div>;
+  const expenseRows = [
+    ["تكلفة القطع المباعة", expenses?.sold_goods_cost ?? report.sales_cost],
+    ["تكلفة قطع الإصلاح", expenses?.repair_parts_cost ?? report.repair_parts_cost],
+    ["المصاريف والأجور", expenses?.operating ?? report.expenses_and_wages],
+  ] as const;
+  return (
+    <div className="form-section">
+      <section className="card card-pad profit-header">
+        <div>
+          <p className="eyebrow">خاص بالAdmin · ملخص الدخل</p>
+          <h2 className="card-title" style={{ fontSize: 22 }}>الإيرادات والمصروفات والربح الصافي</h2>
+          <p className="text-muted">هذه الشاشة توضح ما دخل فعليًا وما تم خصمه للوصول إلى الربح الصافي.</p>
+        </div>
+        <label className="field profit-period"><span>الفترة</span><select className="input" value={period} onChange={(e) => applyPeriod(e.target.value)} disabled={busy}><option value="all">كل الفترات</option><option value="month">هذا الشهر</option><option value="today">اليوم</option></select></label>
+      </section>
+      <section className="card card-pad net-profit-card">
+        <span>الربح الصافي</span>
+        <strong>{money(report.net_profit)}</strong>
+        <small>الإيرادات − تكلفة البضاعة − قطع الإصلاح − المصاريف والأجور</small>
+      </section>
+      <div className="income-summary-grid">
+        <section className="card card-pad income-section revenue-section">
+          <div className="income-section-title"><TrendingUp size={19} /><h3>الإيرادات</h3></div>
+          {revenueRows.map(([label, value, count]) => <div className="income-row" key={label}><span>{label}<small>{count} عملية</small></span><strong>{money(value)}</strong></div>)}
+          <div className="income-total"><span>إجمالي الإيرادات</span><strong>{money((revenues?.sales.total ?? report.sales_revenue) + (revenues?.repairs.total ?? report.repair_revenue))}</strong></div>
+        </section>
+        <section className="card card-pad income-section expense-section">
+          <div className="income-section-title"><Wallet size={19} /><h3>المصروفات والتكاليف</h3></div>
+          {expenseRows.map(([label, value]) => <div className="income-row" key={label}><span>{label}</span><strong>{money(value)}</strong></div>)}
+          <div className="income-row cash-note"><span>مشتريات المخزون <small>تدفق نقدي، لا تخصم من الربح حتى البيع</small></span><strong>{money(expenses?.inventory_purchases_cash ?? 0)}</strong></div>
+          <div className="income-total"><span>إجمالي التكاليف المؤثرة</span><strong>{money((expenses?.sold_goods_cost ?? report.sales_cost) + (expenses?.repair_parts_cost ?? report.repair_parts_cost) + (expenses?.operating ?? report.expenses_and_wages))}</strong></div>
+        </section>
+      </div>
+      <section className="card card-pad">
+        <div className="card-head" style={{ padding: 0, border: 0 }}><h3 className="card-title">تفصيل المصروفات والأجور</h3></div>
+        {expenses?.details?.length ? <div className="income-details">{expenses.details.map((item, index) => <div className="income-row" key={`${item.date}-${index}`}><span>{item.description || item.category}<small>{item.category} · {new Date(item.date).toLocaleDateString("ar-SY")}</small></span><strong>{money(item.amount)}</strong></div>)}</div> : <p className="text-muted">لا توجد مصروفات أو أجور ضمن الفترة المحددة.</p>}
+      </section>
+    </div>
+  );
 }
 
 function fileToDataUrl(file: File): Promise<string> {
