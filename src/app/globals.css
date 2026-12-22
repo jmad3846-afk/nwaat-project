@@ -38,6 +38,16 @@
   --info: #60a5fa;
   --info-rgb: 96 165 250;
 
+  /* ticket status (each status keeps its own colour) */
+  --st-pending: 96 165 250;
+  --st-approval: 251 191 36;
+  --st-assigned: 167 139 250;
+  --st-parts: 251 146 60;
+  --st-repair: 34 211 238;
+  --st-ready: 52 211 153;
+  --st-delivered: 148 163 184;
+  --st-cancelled: 251 113 133;
+
   /* shape & elevation */
   --r-xs: 8px;
   --r-sm: 12px;
@@ -79,6 +89,15 @@
   --bad-rgb: 190 18 60;
   --info: #1d4ed8;
   --info-rgb: 29 78 216;
+
+  --st-pending: 29 78 216;
+  --st-approval: 180 83 9;
+  --st-assigned: 109 40 217;
+  --st-parts: 194 65 12;
+  --st-repair: 14 116 144;
+  --st-ready: 4 120 87;
+  --st-delivered: 71 85 105;
+  --st-cancelled: 190 18 60;
 
   --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-2: 0 12px 28px -14px rgba(15, 23, 42, 0.22);
@@ -397,6 +416,50 @@ textarea.input {
   resize: vertical;
   line-height: 1.7;
 }
+.person-picker {
+  position: relative;
+}
+.person-picker-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--bg-soft);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.28);
+}
+[data-theme="light"] .person-picker-menu {
+  background: #fff;
+}
+.person-picker-menu button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.person-picker-menu button:hover,
+.person-picker-menu button:focus-visible {
+  background: var(--bg-raised, rgba(255, 255, 255, 0.06));
+}
+.person-picker-menu small {
+  color: var(--muted);
+  font-size: 12px;
+}
 input[type="checkbox"] {
   accent-color: var(--accent);
   width: 17px;
@@ -451,43 +514,86 @@ input[type="checkbox"] {
   box-shadow: 0 0 8px currentColor;
 }
 .status-pending_diagnosis {
-  border-color: rgba(var(--info-rgb), 0.4);
-  background: rgba(var(--info-rgb), 0.14);
-  color: var(--info);
+  --st: var(--st-pending);
 }
 .status-awaiting_customer_approval {
-  border-color: rgba(var(--warn-rgb), 0.42);
-  background: rgba(var(--warn-rgb), 0.15);
-  color: var(--warn);
+  --st: var(--st-approval);
 }
 .status-assigned_to_desk {
-  border-color: rgba(var(--accent-rgb), 0.42);
-  background: rgba(var(--accent-rgb), 0.14);
-  color: var(--accent);
+  --st: var(--st-assigned);
 }
 .status-awaiting_parts {
-  border-color: rgba(var(--warn-rgb), 0.42);
-  background: rgba(var(--warn-rgb), 0.15);
-  color: var(--warn);
+  --st: var(--st-parts);
 }
 .status-in_repair {
-  border-color: rgba(var(--accent-rgb), 0.42);
-  background: rgba(var(--accent-rgb), 0.14);
-  color: var(--accent);
+  --st: var(--st-repair);
 }
-.status-ready_for_delivery,
-.status-delivered {
-  border-color: rgba(var(--ok-rgb), 0.42);
-  background: rgba(var(--ok-rgb), 0.14);
-  color: var(--ok);
+.status-ready_for_delivery {
+  --st: var(--st-ready);
 }
 .status-delivered {
+  --st: var(--st-delivered);
   opacity: 0.72;
 }
 .status-cancelled {
-  border-color: rgba(var(--bad-rgb), 0.42);
-  background: rgba(var(--bad-rgb), 0.14);
-  color: var(--bad);
+  --st: var(--st-cancelled);
+}
+.status-pending_diagnosis,
+.status-awaiting_customer_approval,
+.status-assigned_to_desk,
+.status-awaiting_parts,
+.status-in_repair,
+.status-ready_for_delivery,
+.status-delivered,
+.status-cancelled {
+  border-color: rgba(var(--st), 0.42);
+  background: rgba(var(--st), 0.14);
+  color: rgb(var(--st));
+}
+
+/* Ticket cards inherit the colour of their current status. */
+.ticket-card[data-status="pending_diagnosis"] {
+  --card-st: var(--st-pending);
+}
+.ticket-card[data-status="awaiting_customer_approval"] {
+  --card-st: var(--st-approval);
+}
+.ticket-card[data-status="assigned_to_desk"] {
+  --card-st: var(--st-assigned);
+}
+.ticket-card[data-status="awaiting_parts"] {
+  --card-st: var(--st-parts);
+}
+.ticket-card[data-status="in_repair"] {
+  --card-st: var(--st-repair);
+}
+.ticket-card[data-status="ready_for_delivery"] {
+  --card-st: var(--st-ready);
+}
+.ticket-card[data-status="delivered"] {
+  --card-st: var(--st-delivered);
+}
+.ticket-card[data-status="cancelled"] {
+  --card-st: var(--st-cancelled);
+}
+.ticket-card[data-status] {
+  border-inline-start: 3px solid rgb(var(--card-st));
+}
+.ticket-card[data-status="awaiting_customer_approval"] {
+  background: linear-gradient(
+    160deg,
+    rgba(var(--card-st), 0.16),
+    rgba(var(--panel), 0.9) 58%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--card-st), 0.36),
+    var(--shadow-2);
+}
+.muted-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.7;
 }
 .chip {
   display: inline-flex;
@@ -1248,6 +1354,25 @@ td strong {
   align-items: center;
   justify-content: flex-end;
 }
+.print-status {
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  margin-inline-end: auto;
+}
+.print-status-ok {
+  color: var(--ok);
+  border-color: rgba(var(--ok-rgb), 0.5);
+  background: rgba(var(--ok-rgb), 0.12);
+}
+.print-status-warn {
+  color: var(--warn);
+  border-color: rgba(var(--warn-rgb), 0.5);
+  background: rgba(var(--warn-rgb), 0.12);
+}
 .modal-section {
   display: flex;
   flex-direction: column;
@@ -1553,6 +1678,22 @@ td strong {
   letter-spacing: 0.14em;
   color: var(--text);
   word-break: break-all;
+}
+.receipt-workshop {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--accent);
+}
+.receipt-caption {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.receipt-cut {
+  border-top: 2px dashed var(--line-strong);
+  margin: 14px 0;
 }
 
 .settings-logo-preview {
@@ -2063,7 +2204,7 @@ td strong {
    19. PRINT
    ============================================================ */
 .print-receipt {
-  display: none;
+  display: grid;
 }
 @media print {
   @page {
@@ -2082,8 +2223,8 @@ td strong {
     inset: 0;
     background: #fff;
     color: #111;
-    display: grid !important;
-    grid-template-columns: 80mm;
+    display: flex !important;
+    flex-direction: column;
     width: 80mm;
     gap: 0;
     padding: 0;
@@ -2110,12 +2251,44 @@ td strong {
   .receipt-paper {
     break-inside: avoid;
     width: 80mm;
-    min-height: 96mm;
+    min-height: 0;
     border: 0;
     border-bottom: 1px dashed #555;
     border-radius: 0;
-    padding: 7mm 6mm;
-    page-break-after: always;
+    padding: 5mm 6mm 6mm;
+    margin: 0;
+    page-break-after: auto;
+    font-size: 16px !important;
+    line-height: 1.45 !important;
+    text-align: center;
+  }
+  .receipt-paper h2 {
+    font-size: 22px !important;
+  }
+  .receipt-paper h3 {
+    font-size: 20px !important;
+  }
+  .receipt-paper p,
+  .receipt-paper .eyebrow,
+  .receipt-paper .receipt-tag {
+    font-size: 15px !important;
+  }
+  .receipt-paper .font-mono {
+    font-size: 14px !important;
+  }
+  .receipt-paper .receipt-logo {
+    width: 42px;
+    height: 42px;
+  }
+  .receipt-paper .receipt-code {
+    margin-top: 5px;
+    font-size: 42px !important;
+    line-height: 1.1 !important;
+    letter-spacing: 0.16em;
+  }
+  .receipt-paper svg {
+    width: 170px !important;
+    height: 170px !important;
   }
   .receipt-paper:last-child {
     page-break-after: auto;

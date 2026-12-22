@@ -15,11 +15,20 @@ export type Ticket = {
   brand: string;
   model: string;
   reported_issue: string;
+  serial_imei?: string | null;
+  repair_type?: "instant" | "standard" | string;
   status: string;
   diagnosis?: string;
   notes?: string;
   estimated_cost: string;
   parts_cost: string;
+  requested_parts?: Array<{
+    inventory_item_id: number;
+    name: string;
+    quantity: number;
+    unit_price: string | number;
+  }> | null;
+  created_at?: string;
   approved_at: string | null;
   unlocked_at: string | null;
   repair_started_at: string | null;
@@ -79,11 +88,45 @@ export type ProfitReport = {
   gross_profit: number;
   net_profit: number;
 };
+export type PersonType = "customer" | "supplier" | "both";
+export type Person = {
+  id: number;
+  name: string;
+  phone: string;
+  type: PersonType;
+  notes: string | null;
+  invoices_count?: number;
+};
+export type StatementInvoice = {
+  id: number;
+  type: "purchase" | "sale" | "purchase_return" | "sale_return" | "repair";
+  invoice_number: string | null;
+  currency: "USD" | "SYP";
+  exchange_rate: string;
+  total: string;
+  total_usd: string;
+  direction: 1 | -1;
+  running_balance_usd: number;
+  created_at: string;
+  lines: AccountingInvoice["lines"];
+};
+export type PersonStatement = {
+  person: Person;
+  summary: {
+    sales_usd: number;
+    purchases_usd: number;
+    balance_usd: number;
+    invoice_count: number;
+  };
+  invoices: StatementInvoice[];
+};
 export type AccountingInvoice = {
   id: number;
   type: "purchase" | "sale" | "purchase_return" | "sale_return" | "repair";
   invoice_number: string | null;
   counterparty_name: string | null;
+  person_id: number | null;
+  person?: Pick<Person, "id" | "name" | "phone"> | null;
   original_invoice_id: number | null;
   currency: "USD" | "SYP";
   exchange_rate: string;
@@ -182,6 +225,18 @@ export async function all<T>(path: string): Promise<T[]> {
     page++;
   }
 }
+export const personTypeLabels: Record<PersonType, string> = {
+  customer: "عميل",
+  supplier: "مورد",
+  both: "عميل ومورد",
+};
+export const invoiceTypeLabels: Record<string, string> = {
+  purchase: "فاتورة شراء",
+  sale: "فاتورة مبيعات",
+  purchase_return: "إرجاع مشتريات",
+  sale_return: "إرجاع مبيعات",
+  repair: "فاتورة صيانة",
+};
 export const labels: Record<string, string> = {
   pending_diagnosis: "قيد التشخيص",
   awaiting_customer_approval: "بانتظار موافقة العميل",

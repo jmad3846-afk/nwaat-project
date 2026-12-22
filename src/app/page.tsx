@@ -9,6 +9,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Contact,
   Clock,
   Cpu,
   Inbox,
@@ -21,7 +22,9 @@ import {
   PackagePlus,
   Plus,
   FileText,
+  Phone,
   Printer,
+  ReceiptText,
   RefreshCw,
   Save,
   Search,
@@ -58,8 +61,14 @@ import {
   Cashbox,
   ProfitReport,
   AccountingInvoice,
+  Person,
+  PersonStatement,
+  personTypeLabels,
+  invoiceTypeLabels,
 } from "../lib/api";
 import { sfx } from "../lib/sfx";
+import { printTsplViaQz } from "../lib/tspl-print";
+import { PRINTER_NAME } from "../lib/qz-print";
 
 type Receipt = {
   ticket: Ticket;
@@ -82,6 +91,10 @@ export default function Home() {
     [former, setFormer] = useState<TUser[]>([]),
     [selected, setSelected] = useState<Ticket | null>(null),
     [receipt, setReceipt] = useState<Receipt | null>(null),
+    [autoPrintReceipt, setAutoPrintReceipt] = useState(false),
+    [printState, setPrintState] = useState<
+      "idle" | "printing" | "sent" | "fallback"
+    >("idle"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
@@ -91,7 +104,11 @@ export default function Home() {
     [rewards, setRewards] = useState<RewardProgress[]>([]),
     [cashbox, setCashbox] = useState<Cashbox | null>(null),
     [profits, setProfits] = useState<ProfitReport | null>(null),
-    [invoices, setInvoices] = useState<AccountingInvoice[]>([]);
+    [invoices, setInvoices] = useState<AccountingInvoice[]>([]),
+    [people, setPeople] = useState<Person[]>([]),
+    [statement, setStatement] = useState<PersonStatement | null>(null);
+  const [intakeName, setIntakeName] = useState("");
+  const [intakePhone, setIntakePhone] = useState("");
   const [technicians, setTechnicians] = useState<
     { id: number; name: string; desk_id: number }[]
   >([]);
@@ -144,6 +161,7 @@ export default function Home() {
     if (u.role === "ADMIN" || u.role === "RECEPTION") {
       setCashbox(await api<Cashbox>("/accounting/cashbox"));
       setInvoices(await all<AccountingInvoice>("/accounting/invoices"));
+      setPeople(await all<Person>("/people"));
     }
     if (u.role === "ADMIN") {
       setProfits(await api<ProfitReport>("/accounting/profits"));
@@ -186,6 +204,32 @@ export default function Home() {
     );
     return () => clearInterval(i);
   }, [user, refresh]);
+
+  const printReceipt = useCallback(async (data: Receipt) => {
+    setPrintState("printing");
+    try {
+      await Promise.race([
+        printTsplViaQz({
+          tracking_url: data.part_a.tracking_url,
+          security_code: data.part_a.security_code || data.part_b.security_code,
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("QZ Tray timeout")), 25000),
+        ),
+      ]);
+      setPrintState("sent");
+      sfx.play("save");
+    } catch {
+      setPrintState("fallback");
+      window.print();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!receipt || !autoPrintReceipt) return;
+    setAutoPrintReceipt(false);
+    void printReceipt(receipt);
+  }, [receipt, autoPrintReceipt, printReceipt]);
 
   useEffect(() => {
     setTheme(
@@ -254,6 +298,7 @@ export default function Home() {
   };
 
   const openReceipt = async (id: number) => {
+    setPrintState("idle");
     setReceipt(await api<Receipt>(`/tickets/${id}/receipt`));
   };
 
@@ -386,6 +431,7 @@ export default function Home() {
     { key: "inventory", label: "قطع الغيار", icon: Boxes },
     ...(reception
       ? [
+          { key: "people", label: "العملاء والموردون", icon: Contact },
           { key: "invoices", label: "الفواتير", icon: FileText },
           { key: "cashbox", label: "الصندوق والتحويل", icon: Wallet },
         ]
@@ -413,6 +459,13 @@ export default function Home() {
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
+  const canEditDiagnosis =
+    diagnosis &&
+    !!selected &&
+    ["pending_diagnosis", "awaiting_customer_approval"].includes(
+      selected.status,
+    ) &&
+    !selected.approved_at;
 
   const pageTitle = menu.find((x) => x.key === tab)?.label ?? "لوحة الطلبات";
   const dateLine = new Intl.DateTimeFormat("ar-SY", {
@@ -478,6 +531,7 @@ export default function Home() {
               onClick={() => {
                 setTab(item.key);
                 setSelected(null);
+                setStatement(null);
                 setSearch("");
               }}
               className={`nav-link ${tab === item.key ? "active" : ""}`}
@@ -641,6 +695,7 @@ export default function Home() {
                   <button
                     className="card card-hover ticket-card"
                     key={t.id}
+                    data-status={t.status}
                     onClick={() =>
                       void run(async () => {
                         setSelected(await api<Ticket>(`/tickets/${t.id}`));
@@ -691,8 +746,12 @@ export default function Home() {
             className="card card-pad form-section"
             onSubmit={form(async (v) => {
               const receiptData = await api<Receipt>("/tickets", "POST", v);
+              setPrintState("idle");
               setReceipt(receiptData);
+              setAutoPrintReceipt(true);
               sfx.play("save");
+              setIntakeName("");
+              setIntakePhone("");
               setTab("tickets");
             })}
           >
@@ -703,8 +762,25 @@ export default function Home() {
               </h2>
             </div>
             <div className="form-grid">
-              <Field label="اسم العميل" name="customer_name" required />
-              <Field label="رقم الهاتف" name="customer_phone" required />
+              <PersonPicker
+                label="اسم العميل"
+                name="customer_name"
+                people={people.filter((p) => p.type !== "supplier")}
+                value={intakeName}
+                placeholder="ابحث بالاسم أو رقم الهاتف…"
+                onSelect={(person, text) => {
+                  setIntakeName(text);
+                  if (person) setIntakePhone(person.phone);
+                }}
+                required
+              />
+              <Field
+                label="رقم الهاتف"
+                name="customer_phone"
+                value={intakePhone}
+                onChange={(e) => setIntakePhone(e.target.value)}
+                required
+              />
               <BrandSelect />
               <Field label="الموديل" name="model" required />
               <Field label="Serial / IMEI" name="serial_imei" />
@@ -734,7 +810,7 @@ export default function Home() {
             <div className="form-actions">
               <button disabled={busy} className="btn btn-gold">
                 <Plus size={16} />
-                تسجيل الجهاز وإصدار الإيصال
+                حفظ وطباعة الإيصال
               </button>
             </div>
           </form>
@@ -994,10 +1070,28 @@ export default function Home() {
           </form>
         )}
 
+        {tab === "people" && reception && (
+          <PeoplePanel
+            people={people}
+            statement={statement}
+            busy={busy}
+            onSubmit={form(async (v) => {
+              await api("/people", "POST", v);
+            })}
+            onOpen={(id) =>
+              void run(async () => {
+                setStatement(await api<PersonStatement>(`/people/${id}`));
+              })
+            }
+            onClose={() => setStatement(null)}
+          />
+        )}
+
         {tab === "invoices" && reception && (
           <AccountingWorkspace
             parts={parts}
             invoices={invoices}
+            people={people}
             busy={busy}
             onSave={(type, payload) => void run(() => saveInvoice(type, payload))}
           />
@@ -1430,6 +1524,38 @@ export default function Home() {
               </div>
 
               <div className="modal-section">
+                <h3>بيانات استلام الجهاز</h3>
+                <div className="kv">
+                  <div className="kv-item">
+                    <span>الجهاز</span>
+                    <strong>
+                      {selected.brand} {selected.model}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <span>Serial / IMEI</span>
+                    <strong dir="ltr">{selected.serial_imei || "—"}</strong>
+                  </div>
+                  <div className="kv-item">
+                    <span>نوع الإصلاح</span>
+                    <strong>
+                      {selected.repair_type === "instant"
+                        ? "إصلاح فوري"
+                        : "إصلاح عادي"}
+                    </strong>
+                  </div>
+                  <div className="kv-item">
+                    <span>تاريخ الاستلام</span>
+                    <strong>
+                      {selected.created_at
+                        ? new Date(selected.created_at).toLocaleString("ar-SY")
+                        : "—"}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="modal-section">
                 <h3>العطل المبلغ عنه</h3>
                 <div className="note-box">{selected.reported_issue}</div>
               </div>
@@ -1443,52 +1569,60 @@ export default function Home() {
                 </div>
               )}
 
-              {selected.diagnosis && (
+              {selected.diagnosis && !canEditDiagnosis && (
                 <div className="modal-section">
                   <h3>نتيجة التشخيص</h3>
                   <div className="note-box">{selected.diagnosis}</div>
                 </div>
               )}
 
-              {diagnosis &&
-                ["pending_diagnosis", "awaiting_customer_approval"].includes(
-                  selected.status,
-                ) && (
-                  <form
-                    className="modal-section"
-                    onSubmit={form(async (v) =>
+              {canEditDiagnosis && (
+                <DiagnosisForm
+                  key={selected.id}
+                  ticket={selected}
+                  parts={parts}
+                  busy={busy}
+                  onSubmit={(payload) =>
+                    void run(async () =>
                       update({
-                        ...v,
-                        estimated_cost: Number(v.estimated_cost),
+                        ...payload,
                         status: "awaiting_customer_approval",
                       }),
-                    )}
-                  >
-                    <h3>إدخال التشخيص</h3>
-                    <label className="field">
-                      <span>نتيجة التشخيص</span>
-                      <textarea
-                        className="input"
-                        name="diagnosis"
-                        defaultValue={selected.diagnosis || ""}
-                        required
-                      />
-                    </label>
-                    <Field
-                      label="تكلفة الخدمة (تضاف تكلفة القطع تلقائياً)"
-                      name="estimated_cost"
-                      type="number"
-                      defaultValue={selected.estimated_cost}
-                      required
-                    />
-                    <div className="form-actions">
-                      <button disabled={busy} className="btn btn-gold">
-                        <CheckCircle2 size={16} />
-                        حفظ وإرسال لانتظار الموافقة
-                      </button>
-                    </div>
-                  </form>
-                )}
+                    )
+                  }
+                />
+              )}
+
+              {!!selected.requested_parts?.length && (
+                <div className="modal-section">
+                  <h3>قطع الغيار المطلوبة للإصلاح</h3>
+                  <div className="card table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>القطعة</th>
+                          <th>الكمية</th>
+                          <th>التكلفة</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selected.requested_parts.map((p) => (
+                          <tr key={p.inventory_item_id}>
+                            <td>{p.name}</td>
+                            <td className="num">{p.quantity}</td>
+                            <td className="num">
+                              {money(Number(p.unit_price) * p.quantity)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="muted-note">
+                    تُخصم هذه القطع من المخزون تلقائياً عند تأكيد موافقة العميل فقط.
+                  </p>
+                </div>
+              )}
 
               {reception && selected.status === "awaiting_customer_approval" && (
                 <div className="modal-section">
@@ -1840,92 +1974,54 @@ export default function Home() {
             </header>
             <div className="modal-body">
               <div className="receipt-grid print-receipt">
-                {["A", "B"].map((part) => (
-                  <article key={part} className="receipt-paper">
-                    <div
-                      className="row-actions"
-                      style={{ justifyContent: "space-between" }}
-                    >
-                      <div className="receipt-brand">
-                        {receipt.logo && (
-                          <img
-                            src={receipt.logo}
-                            alt="شعار الورشة"
-                            className="receipt-logo"
-                          />
-                        )}
-                        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 900 }}>
-                          {receipt.workshop_name || "نواة للصيانة"}
-                        </h2>
-                      </div>
-                      <span className="receipt-tag">
-                        {part === "A" ? "نسخة العميل · A" : "طاولة العمل · B"}
-                      </span>
-                    </div>
-                    <p
-                      className="font-mono text-faint"
-                      style={{ fontSize: 12, margin: "10px 0 0" }}
-                    >
-                      {receipt.ticket.reference}
-                    </p>
-                    <h3 style={{ margin: "14px 0 6px", fontWeight: 800 }}>
-                      {receipt.ticket.brand} {receipt.ticket.model}
-                    </h3>
-                    <p style={{ margin: "0 0 8px" }}>
-                      {receipt.ticket.customer_name}
-                    </p>
-                    <p
-                      className="text-muted"
-                      style={{ margin: "0 0 16px", fontSize: 13.5 }}
-                    >
-                      {receipt.ticket.reported_issue}
-                    </p>
-                    {part === "A" ? (
-                      <>
-                        <QRCodeSVG
-                          value={receipt.part_a.tracking_url}
-                          size={124}
-                        />
-                        <p
-                          className="text-faint"
-                          style={{ fontSize: 13, marginTop: 12 }}
-                        >
-                          امسح لمتابعة حالة الإصلاح
-                        </p>
-                        <p className="eyebrow" style={{ margin: "14px 0 4px" }}>
-                          رمز أمان الطاولة
-                        </p>
-                        <strong className="receipt-code">
-                          {receipt.part_a.security_code || "غير متوفر"}
-                        </strong>
-                      </>
-                    ) : (
-                      <>
-                        <p
-                          className="eyebrow"
-                          style={{ marginBottom: 4 }}
-                        >
-                          رمز أمان الطاولة
-                        </p>
-                        <strong className="receipt-code">
-                          {receipt.part_b.security_code}
-                        </strong>
-                        <p
-                          className="text-faint"
-                          style={{ fontSize: 13, marginTop: 12 }}
-                        >
-                          احتفظ بهذه النسخة؛ لا يمكن استرجاع الرمز.
-                        </p>
-                      </>
-                    )}
-                  </article>
-                ))}
+                <article className="receipt-paper">
+                  <p className="receipt-workshop">
+                    {receipt.workshop_name || "نواة للصيانة"}
+                  </p>
+                  <p className="receipt-tag">نسخة العميل · A</p>
+                  <QRCodeSVG
+                    value={receipt.part_a.tracking_url}
+                    size={120}
+                  />
+                  <p className="receipt-caption">امسح QR أو أدخل الرمز لمتابعة الإصلاح</p>
+                  <strong className="receipt-code">
+                    {receipt.part_a.security_code || "----"}
+                  </strong>
+                </article>
+                <div className="receipt-cut" />
+                <article className="receipt-paper">
+                  <p className="receipt-workshop">
+                    {receipt.workshop_name || "نواة للصيانة"}
+                  </p>
+                  <p className="receipt-tag">طاولة العمل · B</p>
+                  <strong className="receipt-code">
+                    {receipt.part_b.security_code}
+                  </strong>
+                  <strong className="receipt-code receipt-code-second">
+                    {receipt.part_b.security_code}
+                  </strong>
+                  <p className="receipt-caption">
+                    احتفظ بهذه النسخة؛ لا يمكن استرجاع الرمز.
+                  </p>
+                </article>
               </div>
             </div>
             <footer className="modal-foot">
-              <button className="btn btn-gold" onClick={() => window.print()}>
+              <button
+                className="btn btn-gold"
+                disabled={printState === "printing"}
+                onClick={() => window.print()}
+              >
                 <Printer size={16} />
-                طباعة النسختين
+                طباعة (Windows)
+              </button>
+              <button
+                className="btn btn-muted"
+                disabled={printState === "printing"}
+                onClick={() => void printReceipt(receipt)}
+              >
+                <Printer size={16} />
+                {printState === "printing" ? "جارٍ الإرسال…" : "طباعة (QZ)"}
               </button>
               <button
                 className="btn btn-muted"
@@ -1933,9 +2029,280 @@ export default function Home() {
               >
                 إغلاق
               </button>
+              {printState === "sent" && (
+                <span className="print-status print-status-ok">
+                  تم الإرسال إلى {PRINTER_NAME}
+                </span>
+              )}
+              {printState === "fallback" && (
+                <span className="print-status print-status-warn">
+                  QZ غير متصل — استُخدمت نافذة الطباعة
+                </span>
+              )}
             </footer>
           </section>
         </div>
+      )}
+    </div>
+  );
+}
+
+function DiagnosisForm({
+  ticket,
+  parts,
+  busy,
+  onSubmit,
+}: {
+  ticket: Ticket;
+  parts: Part[];
+  busy: boolean;
+  onSubmit: (payload: {
+    diagnosis: string;
+    estimated_cost: number;
+    requested_parts: Array<{ inventory_item_id: number; quantity: number }>;
+  }) => void;
+}) {
+  const [diagnosis, setDiagnosis] = useState(ticket.diagnosis || "");
+  const [serviceCost, setServiceCost] = useState(
+    Number(ticket.estimated_cost) || 0,
+  );
+  const [rows, setRows] = useState<
+    Array<{ inventory_item_id: number; quantity: number }>
+  >(
+    (ticket.requested_parts || []).map((part) => ({
+      inventory_item_id: part.inventory_item_id,
+      quantity: part.quantity,
+    })),
+  );
+  const available = parts.filter((p) => p.stock_quantity > 0);
+  const priced = rows.map((row) => {
+    const item = parts.find((p) => p.id === row.inventory_item_id);
+    return {
+      ...row,
+      item,
+      lineTotal: Number(item?.unit_cost || 0) * row.quantity,
+    };
+  });
+  const partsTotal = priced.reduce((sum, row) => sum + row.lineTotal, 0);
+  const total = Number(serviceCost || 0) + partsTotal;
+
+  const addRow = () => {
+    const used = new Set(rows.map((r) => r.inventory_item_id));
+    const next = available.find((p) => !used.has(p.id));
+    if (next) setRows([...rows, { inventory_item_id: next.id, quantity: 1 }]);
+  };
+
+  return (
+    <form
+      className="modal-section"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit({
+          diagnosis,
+          estimated_cost: Number(serviceCost || 0),
+          requested_parts: rows,
+        });
+      }}
+    >
+      <h3>نتيجة التشخيص</h3>
+      <label className="field">
+        <span>نتيجة التشخيص</span>
+        <textarea
+          className="input"
+          value={diagnosis}
+          onChange={(e) => setDiagnosis(e.target.value)}
+          placeholder="اذكر العطل الذي تم تشخيصه والإجراء المطلوب…"
+          required
+        />
+      </label>
+      <Field
+        label="تكلفة الخدمة"
+        name="estimated_cost"
+        type="number"
+        value={String(serviceCost)}
+        onChange={(e) => setServiceCost(Number(e.target.value))}
+        required
+      />
+      <div className="modal-section">
+        <h3>قطع الغيار المطلوبة</h3>
+        <p className="muted-note">
+          اختيار القطع هنا يحسب سعر الإصلاح فقط، ولا يخصم من المخزون إلا بعد
+          موافقة العميل.
+        </p>
+        {priced.length ? (
+          <div className="invoice-lines">
+            {priced.map((row, index) => (
+              <div className="invoice-line" key={`${index}-${row.inventory_item_id}`}>
+                <label className="field">
+                  <span>القطعة</span>
+                  <select
+                    className="input"
+                    value={row.inventory_item_id}
+                    onChange={(e) =>
+                      setRows((current) =>
+                        current.map((x, i) =>
+                          i === index
+                            ? {
+                                ...x,
+                                inventory_item_id: Number(e.target.value),
+                              }
+                            : x,
+                        ),
+                      )
+                    }
+                    required
+                  >
+                    {parts.map((p) => (
+                      <option
+                        key={p.id}
+                        value={p.id}
+                        disabled={priced.some(
+                          (other, j) =>
+                            j !== index && other.inventory_item_id === p.id,
+                        )}
+                      >
+                        {p.name} · {p.stock_quantity} متوفر
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field
+                  label="الكمية"
+                  name={`part-qty-${index}`}
+                  type="number"
+                  min="1"
+                  max={String(row.item?.stock_quantity ?? 1)}
+                  value={String(row.quantity)}
+                  onChange={(e) =>
+                    setRows((current) =>
+                      current.map((x, i) =>
+                        i === index
+                          ? {
+                              ...x,
+                              quantity: Math.max(1, Number(e.target.value)),
+                            }
+                          : x,
+                      ),
+                    )
+                  }
+                  required
+                />
+                <strong className="invoice-line-total">
+                  {money(row.lineTotal)}
+                </strong>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() =>
+                    setRows((current) =>
+                      current.filter((_, i) => i !== index),
+                    )
+                  }
+                >
+                  حذف
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted-note">لم تُضف أي قطعة غيار بعد.</p>
+        )}
+        <div className="form-actions">
+          <button
+            type="button"
+            className="btn btn-muted"
+            disabled={available.length === 0 || rows.length >= available.length}
+            onClick={addRow}
+          >
+            <Plus size={15} /> إضافة قطعة
+          </button>
+        </div>
+      </div>
+      <div className="invoice-total">
+        <span>
+          تكلفة الخدمة {money(Number(serviceCost || 0))} + قطع الغيار{" "}
+          {money(partsTotal)}
+        </span>
+        <strong>{money(total)}</strong>
+      </div>
+      <div className="form-actions">
+        <button disabled={busy} className="btn btn-gold">
+          <CheckCircle2 size={16} />
+          حفظ وإرسال لانتظار موافقة العميل
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function PersonPicker({
+  label,
+  name,
+  people,
+  value,
+  onSelect,
+  required,
+  disabled,
+  placeholder,
+}: {
+  label: string;
+  name: string;
+  people: Person[];
+  value: string;
+  onSelect: (person: Person | null, text: string) => void;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const query = value.trim().toLowerCase();
+  const matches = people
+    .filter((p) => `${p.name} ${p.phone}`.toLowerCase().includes(query))
+    .slice(0, 8);
+
+  return (
+    <div className="field person-picker">
+      <span>{label}</span>
+      <input
+        aria-label={label}
+        className="input"
+        name={name}
+        value={value}
+        required={required}
+        disabled={disabled}
+        placeholder={placeholder}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => {
+          const text = e.target.value;
+          const exact = people.find(
+            (p) => p.name.trim() === text.trim() && text.trim() !== "",
+          );
+          onSelect(exact ?? null, text);
+          setOpen(true);
+        }}
+      />
+      {open && !disabled && matches.length > 0 && (
+        <ul className="person-picker-menu" role="listbox">
+          {matches.map((p) => (
+            <li key={p.id} role="option" aria-selected={value === p.name}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onSelect(p, p.name);
+                  setOpen(false);
+                }}
+              >
+                <strong>{p.name}</strong>
+                <small>
+                  {p.phone} · {personTypeLabels[p.type]}
+                </small>
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -2019,22 +2386,261 @@ function BrandSelect() {
   );
 }
 
+function PeoplePanel({
+  people,
+  statement,
+  busy,
+  onSubmit,
+  onOpen,
+  onClose,
+}: {
+  people: Person[];
+  statement: PersonStatement | null;
+  busy: boolean;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onOpen: (id: number) => void;
+  onClose: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [type, setType] = useState<"all" | Person["type"]>("all");
+  const shown = people.filter((p) => {
+    const inType = type === "all" || p.type === "both" || p.type === type;
+    return (
+      inType &&
+      `${p.name} ${p.phone}`.toLowerCase().includes(search.toLowerCase())
+    );
+  });
+
+  return (
+    <div className="form-section">
+      <form className="card card-pad form-section" onSubmit={onSubmit}>
+        <div>
+          <p className="eyebrow">الأطراف</p>
+          <h2 className="card-title" style={{ fontSize: 20 }}>
+            إضافة عميل أو مورد
+          </h2>
+        </div>
+        <div className="form-grid">
+          <Field label="الاسم" name="name" required />
+          <Field label="رقم الهاتف" name="phone" required />
+          <label className="field">
+            <span>نوع الطرف</span>
+            <select className="input" name="type" defaultValue="customer">
+              <option value="customer">عميل</option>
+              <option value="supplier">مورد</option>
+              <option value="both">عميل ومورد</option>
+            </select>
+          </label>
+          <Field label="ملاحظات (اختياري)" name="notes" />
+        </div>
+        <div className="form-actions">
+          <button className="btn btn-gold" disabled={busy}>
+            <Plus size={16} /> إضافة الطرف
+          </button>
+        </div>
+      </form>
+
+      <div className="toolbar">
+        <div className="search-box">
+          <Search size={17} />
+          <input
+            aria-label="بحث العملاء والموردين"
+            className="input"
+            placeholder="بحث بالاسم أو رقم الهاتف…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <div className="invoice-type-tabs">
+          {(
+            [
+              ["all", "الكل"],
+              ["customer", "العملاء"],
+              ["supplier", "الموردون"],
+              ["both", "عملاء وموردون"],
+            ] as ["all" | Person["type"], string][]
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className={`btn btn-sm ${type === value ? "btn-gold" : "btn-muted"}`}
+              onClick={() => setType(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {shown.length ? (
+        <div className="card table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>الاسم</th>
+                <th>الهاتف</th>
+                <th>النوع</th>
+                <th>الفواتير</th>
+                <th>الحساب</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr
+                  key={p.id}
+                  onClick={() => onOpen(p.id)}
+                  style={{ cursor: "pointer" }}
+                >
+                  <td>
+                    <strong>{p.name}</strong>
+                  </td>
+                  <td className="num">{p.phone}</td>
+                  <td>
+                    <span className="chip">{personTypeLabels[p.type]}</span>
+                  </td>
+                  <td className="num">{p.invoices_count ?? 0}</td>
+                  <td>
+                    <button
+                      className="btn btn-muted btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(p.id);
+                      }}
+                    >
+                      <ReceiptText size={14} /> كشف الحساب
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState
+          icon={Contact}
+          title="لا يوجد عملاء أو موردون"
+          text="أضف أول عميل أو مورد من النموذج أعلاه لعرض كشف حسابه."
+        />
+      )}
+
+      {statement && (
+        <div className="modal-backdrop">
+          <section className="modal" role="dialog" aria-modal="true">
+            <header className="modal-head">
+              <div>
+                <p className="eyebrow">
+                  كشف حساب · {personTypeLabels[statement.person.type]}
+                </p>
+                <h2>{statement.person.name}</h2>
+                <p className="text-muted" style={{ margin: "6px 0 0" }}>
+                  <Phone size={13} /> {statement.person.phone}
+                </p>
+              </div>
+              <button
+                aria-label="إغلاق"
+                className="close-btn"
+                onClick={onClose}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <div className="modal-body">
+              <div
+                className="stats-grid"
+                style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
+              >
+                <div className="card cashbox-card">
+                  <span>إجمالي المبيعات</span>
+                  <strong>{money(statement.summary.sales_usd)}</strong>
+                </div>
+                <div className="card cashbox-card">
+                  <span>إجمالي المشتريات</span>
+                  <strong>{money(statement.summary.purchases_usd)}</strong>
+                </div>
+                <div className="card cashbox-card">
+                  <span>الرصيد الصافي</span>
+                  <strong>{money(statement.summary.balance_usd)}</strong>
+                </div>
+              </div>
+              {statement.invoices.length ? (
+                <div className="card table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>التاريخ</th>
+                        <th>النوع</th>
+                        <th>رقم الفاتورة</th>
+                        <th>الإجمالي</th>
+                        <th>بالدولار</th>
+                        <th>الرصيد الجاري</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...statement.invoices].reverse().map((invoice) => (
+                        <tr key={invoice.id}>
+                          <td>
+                            {new Date(invoice.created_at).toLocaleDateString(
+                              "ar-SY",
+                            )}
+                          </td>
+                          <td>{invoiceTypeLabels[invoice.type]}</td>
+                          <td>{invoice.invoice_number || `#${invoice.id}`}</td>
+                          <td className="num">
+                            {invoice.total} {invoice.currency}
+                          </td>
+                          <td className="num money">
+                            {money(invoice.total_usd)}
+                          </td>
+                          <td className="num money">
+                            {money(invoice.running_balance_usd)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState
+                  icon={ReceiptText}
+                  title="لا توجد فواتير لهذا الطرف"
+                  text="اربطه بفاتورة مبيعات أو شراء من صفحة الفواتير ليظهر كشف حسابه كاملًا."
+                />
+              )}
+            </div>
+            <footer className="modal-foot">
+              <span className="print-status">
+                {statement.summary.invoice_count} فاتورة
+              </span>
+              <button className="btn btn-muted" onClick={onClose}>
+                إغلاق
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 type InvoiceKind = "purchase" | "sale" | "purchase_return" | "sale_return";
 type InvoiceLineDraft = { inventory_item_id: number; quantity: number; unit_price: number; sale_price: number };
 
 function AccountingWorkspace({
   parts,
   invoices,
+  people,
   busy,
   onSave,
 }: {
   parts: Part[];
   invoices: AccountingInvoice[];
+  people: Person[];
   busy: boolean;
   onSave: (type: InvoiceKind, payload: unknown) => void;
 }) {
   const [kind, setKind] = useState<InvoiceKind>("purchase");
   const [counterparty, setCounterparty] = useState("");
+  const [personId, setPersonId] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [currency, setCurrency] = useState<"USD" | "SYP">("USD");
   const [rate, setRate] = useState(1);
@@ -2043,13 +2649,19 @@ function AccountingWorkspace({
     { inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.unit_cost || 0), sale_price: Number(parts[0]?.sale_price || 0) },
   ]);
   const isReturn = kind.endsWith("_return");
+  const isSupply = kind.startsWith("purchase");
   const originalType = kind === "purchase_return" ? "purchase" : "sale";
   const originals = invoices.filter((i) => i.type === originalType);
+  const allowedPeople = people.filter((p) =>
+    isSupply ? p.type !== "customer" : p.type !== "supplier",
+  );
   const total = lines.reduce((sum, line) => sum + line.quantity * line.unit_price, 0);
 
   const selectKind = (next: InvoiceKind) => {
     setKind(next);
     setOriginalId("");
+    setPersonId("");
+    setCounterparty("");
     setLines([{ inventory_item_id: parts[0]?.id || 0, quantity: 1, unit_price: Number(parts[0]?.[next === "sale" || next === "sale_return" ? "sale_price" : "unit_cost"] || 0), sale_price: Number(parts[0]?.sale_price || 0) }]);
   };
 
@@ -2066,6 +2678,8 @@ function AccountingWorkspace({
   const loadOriginal = (id: string) => {
     setOriginalId(id);
     const original = invoices.find((i) => i.id === Number(id));
+    setPersonId(original?.person_id ? String(original.person_id) : "");
+    setCounterparty(original?.counterparty_name || "");
     if (original?.lines?.length) {
       setLines(original.lines.map((line) => ({
         inventory_item_id: line.inventory_item_id,
@@ -2099,6 +2713,7 @@ function AccountingWorkspace({
         onSave(kind, {
           invoice_number: invoiceNumber || null,
           counterparty_name: counterparty || null,
+          person_id: personId ? Number(personId) : null,
           currency,
           exchange_rate: Number(rate),
           ...(isReturn ? { original_invoice_id: Number(originalId) } : {}),
@@ -2106,7 +2721,18 @@ function AccountingWorkspace({
         });
       }}>
         <div className="form-grid">
-          <Field label={kind === "purchase" || kind === "purchase_return" ? "اسم المورد" : "اسم العميل"} name="counterparty" value={counterparty} onChange={(e) => setCounterparty(e.target.value)} required />
+          <PersonPicker
+            label={isSupply ? "اسم المورد" : "اسم العميل"}
+            name="counterparty"
+            people={allowedPeople}
+            value={counterparty}
+            placeholder="ابحث بالاسم أو رقم الهاتف…"
+            onSelect={(person, text) => {
+              setCounterparty(text);
+              setPersonId(person ? String(person.id) : "");
+            }}
+            required
+          />
           <Field label="رقم الفاتورة" name="invoice_number" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
           <label className="field"><span>العملة</span><select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as "USD" | "SYP")}><option value="USD">دولار أمريكي</option><option value="SYP">ليرة سورية</option></select></label>
           <Field label="سعر الدولار اليوم" name="exchange_rate" type="number" value={String(rate)} onChange={(e) => setRate(Number(e.target.value))} required />
@@ -2128,7 +2754,7 @@ function AccountingWorkspace({
         <div className="invoice-total"><span>إجمالي الفاتورة</span><strong>{money(total)} {currency}</strong></div>
         <button className="btn btn-gold" disabled={busy || !parts.length}><CheckCircle2 size={16} /> اعتماد الفاتورة وتحديث المخزون والصندوق</button>
       </form>
-      <section className="card table-wrap"><table><thead><tr><th>النوع</th><th>الطرف</th><th>الإجمالي</th><th>التاريخ</th></tr></thead><tbody>{invoices.slice(0, 30).map((invoice) => <tr key={invoice.id}><td>{invoice.type}</td><td>{invoice.counterparty_name || "-"}</td><td>{invoice.total} {invoice.currency}</td><td>{new Date(invoice.created_at).toLocaleDateString("ar-SY")}</td></tr>)}</tbody></table></section>
+      <section className="card table-wrap"><table><thead><tr><th>النوع</th><th>الطرف</th><th>الإجمالي</th><th>التاريخ</th></tr></thead><tbody>{invoices.slice(0, 30).map((invoice) => <tr key={invoice.id}><td>{invoiceTypeLabels[invoice.type] || invoice.type}</td><td>{invoice.person?.name || invoice.counterparty_name || "-"}</td><td>{invoice.total} {invoice.currency}</td><td>{new Date(invoice.created_at).toLocaleDateString("ar-SY")}</td></tr>)}</tbody></table></section>
     </div>
   );
 }
