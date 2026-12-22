@@ -164,6 +164,7 @@ export async function api<T>(
   method = "GET",
   body?: unknown,
   publicRequest = false,
+  signal?: AbortSignal,
 ): Promise<T> {
   const credential = token.get();
   let response: Response;
@@ -181,7 +182,7 @@ export async function api<T>(
         },
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
-        signal: AbortSignal.timeout(15000),
+        signal: signal ?? AbortSignal.timeout(15000),
       },
     );
   } catch (e) {

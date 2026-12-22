@@ -1,5 +1,5 @@
 "use client";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { InputHTMLAttributes } from "react";
 import {
   Activity,
@@ -67,6 +67,7 @@ import {
   invoiceTypeLabels,
 } from "../lib/api";
 import { sfx } from "../lib/sfx";
+import Countdown from "../components/Countdown";
 import { printTsplViaQz } from "../lib/tspl-print";
 import { PRINTER_NAME } from "../lib/qz-print";
 
@@ -107,6 +108,8 @@ export default function Home() {
     [invoices, setInvoices] = useState<AccountingInvoice[]>([]),
     [people, setPeople] = useState<Person[]>([]),
     [statement, setStatement] = useState<PersonStatement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const selectedIdRef = useRef<number | null>(null);
   const [intakeName, setIntakeName] = useState("");
   const [intakePhone, setIntakePhone] = useState("");
   const [technicians, setTechnicians] = useState<
@@ -268,13 +271,29 @@ export default function Home() {
 
   const toggleSound = () => setSound(sfx.toggle());
 
-  const run = async (fn: () => Promise<void>) => {
+  const shown = useMemo(
+    () =>
+      tickets.filter(
+        (t) =>
+          (tab !== "diagnosis" ||
+            ["pending_diagnosis", "awaiting_customer_approval"].includes(
+              t.status,
+            )) &&
+          (tab !== "delivery" || t.status === "ready_for_delivery") &&
+          `${t.reference} ${t.customer_name} ${t.customer_phone} ${t.brand} ${t.model}`
+            .toLowerCase()
+            .includes(search.toLowerCase()),
+      ),
+    [tickets, tab, search],
+  );
+
+  const run = async (fn: () => Promise<void>, refreshAfter = true) => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       await fn();
-      if (user && token.get()) await refresh(user);
+      if (refreshAfter && user && token.get()) await refresh(user);
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تنفيذ العملية");
       sfx.play("error");
@@ -447,18 +466,6 @@ export default function Home() {
         ? [{ key: "rewards", label: "تقدمي والمكافآت", icon: Trophy }]
         : []),
   ];
-
-  const shown = tickets.filter(
-    (t) =>
-      (tab !== "diagnosis" ||
-        ["pending_diagnosis", "awaiting_customer_approval"].includes(
-          t.status,
-        )) &&
-      (tab !== "delivery" || t.status === "ready_for_delivery") &&
-      `${t.reference} ${t.customer_name} ${t.customer_phone} ${t.brand} ${t.model}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
   const canEditDiagnosis =
     diagnosis &&
     !!selected &&
@@ -696,11 +703,23 @@ export default function Home() {
                     className="card card-hover ticket-card"
                     key={t.id}
                     data-status={t.status}
-                    onClick={() =>
+                    onClick={() => {
+                      // Cancel any pending request for this ticket
+                      abortControllerRef.current?.abort();
+                      const controller = new AbortController();
+                      abortControllerRef.current = controller;
+                      
+                      // Optimistic update: show details immediately using already-loaded list data
+                      selectedIdRef.current = t.id;
+                      setSelected(t);
+                      // Fetch fresh details in background, cancel if stale
                       void run(async () => {
-                        setSelected(await api<Ticket>(`/tickets/${t.id}`));
-                      })
-                    }
+                        const ticket = await api<Ticket>(`/tickets/${t.id}`, "GET", undefined, false, controller.signal);
+                        if (selectedIdRef.current === t.id && !controller.signal.aborted) {
+                          setSelected(ticket);
+                        }
+                      }, false);
+                    }}
                   >
                     <div className="ticket-top">
                       <span className={`badge status-${t.status}`}>
@@ -1474,7 +1493,11 @@ export default function Home() {
               <button
                 aria-label="إغلاق"
                 className="close-btn"
-                onClick={() => setSelected(null)}
+                onClick={() => {
+                  selectedIdRef.current = null;
+                  abortControllerRef.current?.abort();
+                  setSelected(null);
+                }}
               >
                 <X size={18} />
               </button>
@@ -2928,43 +2951,3 @@ function RepairWarning({ due }: { due: string }) {
   );
 }
 
-function Countdown({
-  due,
-  status,
-  pausedSeconds,
-}: {
-  due: string | null;
-  status?: string;
-  pausedSeconds?: number | null;
-}) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  if (status === "awaiting_parts")
-    return (
-      <span className="countdown is-soon">
-        <Package size={13} />
-        المؤقت متوقف
-        {pausedSeconds ? ` · ${Math.ceil(pausedSeconds / 60)} د` : ""}
-      </span>
-    );
-  if (!due)
-    return (
-      <span className="countdown">
-        <Clock size={13} />
-        لم يحدد الموعد
-      </span>
-    );
-  const s = Math.max(0, Math.floor((Date.parse(due) - now) / 1000));
-  const cls = s === 0 ? "is-late" : s < 3600 ? "is-soon" : "";
-  return (
-    <span className={`countdown ${cls}`} dir="ltr">
-      <Clock size={13} />
-      {Math.floor(s / 3600)}:
-      {String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:
-      {String(s % 60).padStart(2, "0")}
-    </span>
-  );
-}
