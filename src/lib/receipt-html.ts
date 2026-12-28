@@ -15,6 +15,8 @@ export type PrintableReceipt = {
   part_a: { tracking_url: string; security_code?: string | null };
   part_b: { security_code: string };
   logo?: string | null;
+  qr_logo_enabled?: boolean;
+  qr_logo_thermal?: boolean;
   workshop_name?: string;
 };
 
@@ -59,7 +61,9 @@ const STYLES = `
     letter-spacing: 0.18em;
     line-height: 1.05;
   }
-  .qr { width: 44mm; height: 44mm; margin: 2mm auto 0; }
+  .qr-wrap { position: relative; width: 44mm; height: 44mm; margin: 2mm auto 0; }
+  .qr { width: 44mm; height: 44mm; }
+  .qr-logo { position: absolute; width: 16%; max-width: 8mm; height: auto; left: 42%; top: 42%; padding: 1.2mm; background: #fff; border-radius: 1mm; }
   .caption { margin: 2mm 0 0; font-size: 12px; font-weight: 700; }
   .ref { margin: 2mm 0 0; font-family: Consolas, "Courier New", monospace; font-size: 11px; color: #555; }
 `;
@@ -71,7 +75,7 @@ export async function buildReceiptHtml(receipt: PrintableReceipt): Promise<strin
       QRCode.toDataURL(receipt.part_a.tracking_url, {
         margin: 1,
         width: 360,
-        errorCorrectionLevel: "M",
+        errorCorrectionLevel: "H",
         color: { dark: "#000000", light: "#ffffff" },
       }),
       new Promise<string>((_, reject) =>
@@ -91,7 +95,7 @@ export async function buildReceiptHtml(receipt: PrintableReceipt): Promise<strin
     <section class="copy">
       <p class="workshop">${workshop}</p>
       <p class="tag">نسخة العميل · A</p>
-      ${qr ? `<img class="qr" src="${qr}" alt="" />` : ""}
+      ${qr ? `<div class="qr-wrap"><img class="qr" src="${qr}" alt="" />${receipt.qr_logo_enabled && receipt.logo && receipt.qr_logo_thermal ? `<img class="qr-logo" src="${escapeHtml(receipt.logo)}" alt="" />` : ""}</div>` : ""}
       <strong class="code">${codeA}</strong>
       <p class="caption">امسح QR أو أدخل الرمز لمتابعة الإصلاح</p>
       <p class="ref">${reference}</p>

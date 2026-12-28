@@ -37,6 +37,8 @@ export type Ticket = {
   desk_id?: number | null;
   technician_id?: number | null;
   security_code?: string | null;
+  tracking_url?: string | null;
+  tracking_path?: string | null;
   device_passcode?: string;
   missing_parts?: string[];
 };

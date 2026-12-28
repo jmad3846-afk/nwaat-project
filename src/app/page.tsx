@@ -20,6 +20,7 @@ import {
   Package,
   PackageCheck,
   PackagePlus,
+  QrCode,
   Plus,
   FileText,
   Phone,
@@ -76,10 +77,19 @@ type Receipt = {
   part_a: { tracking_url: string; security_code?: string | null };
   part_b: { security_code: string };
   logo?: string | null;
+  qr_logo_enabled?: boolean;
+  qr_logo_thermal?: boolean;
   workshop_name?: string;
 };
 
 type MenuItem = { key: string; label: string; icon: LucideIcon };
+
+function internalTrackingUrl(rawUrl?: string | null, path?: string | null): string {
+  const trackingPath = path || (rawUrl ? (() => {
+    try { return new URL(rawUrl).pathname; } catch { return rawUrl; }
+  })() : "/track");
+  return typeof window === "undefined" ? trackingPath : `${window.location.origin}${trackingPath.startsWith("/") ? trackingPath : `/${trackingPath}`}`;
+}
 
 export default function Home() {
   const [user, setUser] = useState<TUser | null>(null),
@@ -124,6 +134,14 @@ export default function Home() {
     phone: string | null;
     address: string | null;
     logo: string | null;
+    tracking_welcome_text?: string | null;
+    tracking_footer_text?: string | null;
+    tracking_warranty_notes?: string | null;
+    tracking_banner?: string | null;
+    tracking_banner_enabled?: boolean;
+    qr_logo_enabled?: boolean;
+    qr_logo_thermal?: boolean;
+    public_track_base_url?: string | null;
     inventory_locked_at?: string | null;
   } | null>(null);
 
@@ -219,6 +237,8 @@ export default function Home() {
         printTsplViaQz({
           tracking_url: data.part_a.tracking_url,
           security_code: data.part_a.security_code || data.part_b.security_code,
+          logo: data.logo,
+          embed_logo: !!data.qr_logo_enabled && !!data.qr_logo_thermal,
         }),
         new Promise((_, reject) =>
           setTimeout(() => reject(new Error("QZ Tray timeout")), 25000),
@@ -1040,12 +1060,22 @@ export default function Home() {
             onSubmit={form(async (v) => {
               const file = v.logo instanceof File && v.logo.size ? v.logo : null;
               const logo = file ? await fileToDataUrl(file) : settings.logo;
+              const bannerFile = v.tracking_banner instanceof File && v.tracking_banner.size ? v.tracking_banner : null;
+              const banner = bannerFile ? await fileToDataUrl(bannerFile) : settings.tracking_banner;
               setSettings(
                 await api("/settings", "PUT", {
                   name: v.name,
                   phone: v.phone,
                   address: v.address,
+                  public_track_base_url: v.public_track_base_url || null,
                   logo,
+                  tracking_welcome_text: v.tracking_welcome_text,
+                  tracking_footer_text: v.tracking_footer_text,
+                  tracking_warranty_notes: v.tracking_warranty_notes,
+                  tracking_banner: banner,
+                  tracking_banner_enabled: v.tracking_banner_enabled === "on",
+                  qr_logo_enabled: v.qr_logo_enabled === "on",
+                  qr_logo_thermal: v.qr_logo_thermal === "on",
                 }),
               );
             })}
@@ -1072,10 +1102,23 @@ export default function Home() {
               name="address"
               defaultValue={settings.address || ""}
             />
+            <Field label="رابط التتبع العام للـ QR" name="public_track_base_url" type="url" defaultValue={settings.public_track_base_url || ""} placeholder="https://your-domain.example" />
+            <div className="alert alert-warning" style={{ marginTop: 4 }}>
+              رابط المعاينة الداخلي يستخدم عنوان الصفحة الحالي دائماً. اترك هذا الحقل فارغاً للتطوير المحلي؛ لمسح QR من الهاتف، استخدم رابطاً متاحاً على الشبكة مثل عنوان LAN أو HTTPS.
+            </div>
+            <Field label="رسالة الترحيب في صفحة التتبع" name="tracking_welcome_text" defaultValue={settings.tracking_welcome_text || "مرحباً بك، يمكنك متابعة حالة جهازك هنا."} />
+            <Field label="ملاحظات الضمان" name="tracking_warranty_notes" defaultValue={settings.tracking_warranty_notes || ""} />
+            <Field label="النص الختامي" name="tracking_footer_text" defaultValue={settings.tracking_footer_text || "شكراً لثقتكم بنا."} />
             <label className="field">
               <span>شعار الورشة (PNG أو JPG)</span>
               <input className="input" name="logo" type="file" accept="image/png,image/jpeg,image/webp" />
             </label>
+            <label className="field"><span>صورة أو بانر صفحة التتبع</span><input className="input" name="tracking_banner" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+            <div className="settings-options">
+              <label><input type="checkbox" name="tracking_banner_enabled" defaultChecked={settings.tracking_banner_enabled ?? false} /> عرض البانر للعملاء</label>
+              <label><input type="checkbox" name="qr_logo_enabled" defaultChecked={settings.qr_logo_enabled ?? true} /> تضمين الشعار داخل QR الرقمي</label>
+              <label><input type="checkbox" name="qr_logo_thermal" defaultChecked={settings.qr_logo_thermal ?? false} /> تضمين الشعار في طباعة QR الحرارية</label>
+            </div>
             {settings.logo && (
               <div className="settings-logo-preview">
                 <img src={settings.logo} alt="الشعار الحالي" />
@@ -1922,6 +1965,12 @@ export default function Home() {
             selected.status === "ready_for_delivery" ||
             (admin && !["delivered", "cancelled"].includes(selected.status)) ? (
               <footer className="modal-foot">
+                {(admin || user.role === "RECEPTION") && selected.tracking_url && (
+                  <a className="btn btn-muted" href={internalTrackingUrl(selected.tracking_url, selected.tracking_path)} target="_blank" rel="noopener noreferrer">
+                    <QrCode size={16} />
+                    معاينة صفحة العميل
+                  </a>
+                )}
                 {reception && (
                   <button
                     disabled={busy}
@@ -2010,6 +2059,13 @@ export default function Home() {
                   <QRCodeSVG
                     value={receipt.part_a.tracking_url}
                     size={120}
+                    level="H"
+                    imageSettings={receipt.qr_logo_enabled && receipt.logo ? {
+                      src: receipt.logo,
+                      height: 23,
+                      width: 23,
+                      excavate: true,
+                    } : undefined}
                   />
                   <p className="receipt-caption">امسح QR أو أدخل الرمز لمتابعة الإصلاح</p>
                   <strong className="receipt-code">
@@ -2033,6 +2089,11 @@ export default function Home() {
                   </p>
                 </article>
               </div>
+              {(admin || user.role === "RECEPTION") && receipt.part_a.tracking_url && (
+                <button className="btn btn-muted" onClick={() => window.open(internalTrackingUrl(receipt.part_a.tracking_url), "_blank", "noopener,noreferrer")}>
+                  معاينة صفحة العميل
+                </button>
+              )}
             </div>
             <footer className="modal-foot">
               <button

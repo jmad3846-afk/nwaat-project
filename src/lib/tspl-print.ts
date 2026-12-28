@@ -11,7 +11,44 @@ export const PRINTER_NAME =
 export type TsplReceipt = {
   tracking_url: string;
   security_code: string;
+  logo?: string | null;
+  embed_logo?: boolean;
 };
+
+async function logoBitmap(src: string, size = 32): Promise<string> {
+  const image = new Image();
+  image.src = src;
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error("Could not load QR logo"));
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas unavailable");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, size, size);
+  const padding = 3;
+  context.drawImage(image, padding, padding, size - padding * 2, size - padding * 2);
+  const pixels = context.getImageData(0, 0, size, size).data;
+  const bytesPerRow = Math.ceil(size / 8);
+  const bytes: number[] = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < bytesPerRow; x++) {
+      let value = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const px = x * 8 + bit;
+        if (px >= size) continue;
+        const offset = (y * size + px) * 4;
+        const luminance = pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114;
+        if (luminance < 180) value |= 1 << (7 - bit);
+      }
+      bytes.push(value);
+    }
+  }
+  return bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
 
 export async function printTsplViaQz(receipt: TsplReceipt): Promise<string> {
   const qzModule = await import("./qz-print");
@@ -29,7 +66,15 @@ export async function printTsplViaQz(receipt: TsplReceipt): Promise<string> {
   lines.push("CLS");
 
   // QR code (top, centered) — needs ~185 dots height, starts at y=10, ends at y=195
-  lines.push(`QRCODE 227,10,L,5,A,0,"${url}"`);
+  lines.push(`QRCODE 227,10,H,5,A,0,"${url}"`);
+  if (receipt.embed_logo && receipt.logo) {
+    try {
+      const bitmap = await logoBitmap(receipt.logo);
+      lines.push(`BITMAP 303,86,4,32,0,"${bitmap}"`);
+    } catch {
+      // Keep the thermal QR plain if the logo cannot be decoded.
+    }
+  }
 
   // 4-digit code (large, centered) — first copy, well below QR (y=210)
   lines.push(`TEXT 176,210,"4",0,3,3,"${code}"`);

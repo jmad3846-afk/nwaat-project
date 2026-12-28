@@ -8,6 +8,16 @@ type Tracking = {
   status: string;
   cost: string;
   remaining_seconds: number | null;
+  updated_at?: string;
+  center: {
+    name: string;
+    phone?: string | null;
+    welcome_text?: string | null;
+    footer_text?: string | null;
+    warranty_notes?: string | null;
+    banner?: string | null;
+    logo?: string | null;
+  };
 };
 export default function TrackingPage({
   params,
@@ -45,7 +55,8 @@ export default function TrackingPage({
   return (
     <main className="auth-screen" dir="rtl">
       <section className="glass auth-card space-y-6">
-        <h1 className="text-3xl font-black text-gold">نواة للصيانة</h1>
+        {data?.center.logo && <img className="tracking-logo" src={data.center.logo} alt={data.center.name} />}
+        <h1 className="text-3xl font-black text-gold">{data?.center.name || "نواة للصيانة"}</h1>
         <h2 className="text-xl font-bold">تتبع حالة الجهاز</h2>
         {error && (
           <p role="alert" className="error-box">
@@ -54,6 +65,8 @@ export default function TrackingPage({
         )}
         {data ? (
           <>
+            {data.center.welcome_text && <p className="tracking-welcome">{data.center.welcome_text}</p>}
+            {data.center.banner && <img className="tracking-banner" src={data.center.banner} alt="" />}
             <h3 className="text-2xl font-bold">
               {data.brand} {data.model}
             </h3>
@@ -78,6 +91,8 @@ export default function TrackingPage({
             <p className="text-sm text-slate-400">
               يتم التحديث تلقائياً كل 15 ثانية
             </p>
+            {data.center.warranty_notes && <div className="tracking-note"><strong>الضمان والملاحظات</strong><p>{data.center.warranty_notes}</p></div>}
+            {data.center.footer_text && <p className="tracking-footer">{data.center.footer_text}</p>}
           </>
         ) : (
           !error && <p>جاري التحميل…</p>
