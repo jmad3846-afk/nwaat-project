@@ -36,7 +36,9 @@ export type Ticket = {
   timer_remaining_seconds: number | null;
   desk_id?: number | null;
   technician_id?: number | null;
+  security_code?: string | null;
   device_passcode?: string;
+  missing_parts?: string[];
 };
 export type Desk = {
   id: number;

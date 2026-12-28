@@ -1133,6 +1133,75 @@ input[type="checkbox"] {
   grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
   gap: 18px;
 }
+.kanban-toolbar {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.filter-select {
+  min-width: 150px;
+  width: auto;
+}
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(235px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  align-items: start;
+}
+.kanban-column {
+  min-height: 330px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  overflow: hidden;
+}
+.kanban-column-closed { opacity: .8; }
+.kanban-column-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.kanban-column-head > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.kanban-column-head strong { font-size: 13px; white-space: nowrap; }
+.kanban-column-body { display: flex; flex-direction: column; gap: 9px; padding: 10px; min-height: 270px; }
+.kanban-empty { color: var(--faint); font-size: 12px; text-align: center; padding: 28px 8px; }
+.kanban-warning { display: flex; gap: 5px; align-items: center; padding: 7px 10px; color: var(--warn); font-size: 11px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 22%, transparent); }
+.chip-warning { color: var(--warn) !important; border-color: color-mix(in srgb, var(--warn) 45%, transparent) !important; }
+.kanban-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 12px;
+  text-align: right;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.kanban-ticket:hover { border-color: var(--accent); box-shadow: 0 5px 16px rgba(0,0,0,.14); }
+.kanban-ticket[data-status="awaiting_customer_approval"] { border-inline-start-color: #b995ff; }
+.kanban-ticket[data-status="awaiting_parts"] { border-inline-start-color: var(--warn); }
+.kanban-ticket[data-status="in_repair"] { border-inline-start-color: #52b7ff; }
+.kanban-ticket[data-status="ready_for_delivery"] { border-inline-start-color: var(--ok); }
+.kanban-ticket[data-status="cancelled"] { border-inline-start-color: var(--bad); }
+.kanban-ticket-top, .kanban-ticket-meta { display: flex; justify-content: space-between; align-items: center; gap: 7px; }
+.kanban-ticket-customer, .kanban-ticket-device { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+.kanban-ticket-device { color: var(--muted); font-weight: 700; }
+.kanban-ticket-meta { font-size: 11px; color: var(--faint); }
+.kanban-ticket-meta code { color: var(--accent-2); letter-spacing: .14em; font-weight: 800; }
+.kanban-ticket-alert { display: flex; align-items: center; gap: 5px; color: var(--warn); font-size: 11px; }
+.kanban-ticket-alert span { margin-inline-start: auto; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); padding: 2px 5px; border-radius: 999px; }
+.kanban-ticket-timer { font-family: var(--font-mono), monospace; color: #52b7ff; font-size: 12px; }
+.kanban-ticket-action { color: var(--faint); font-size: 11px; }
 .ticket-card {
   display: flex;
   flex-direction: column;
@@ -2141,6 +2210,13 @@ td strong {
     grid-template-columns: 1fr;
     gap: 12px;
   }
+  .kanban-board {
+    grid-template-columns: repeat(7, minmax(245px, 1fr));
+  }
+  .kanban-toolbar .search-box,
+  .kanban-toolbar .filter-select {
+    flex: 1 1 220px;
+  }
   .cashbox-grid {
     grid-template-columns: 1fr;
   }
@@ -2293,4 +2369,39 @@ td strong {
   .receipt-paper:last-child {
     page-break-after: auto;
   }
+}
+
+.workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 18px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.workflow-steps li {
+  min-width: 0;
+  color: rgb(148 163 184);
+  text-align: center;
+  font-size: 11px;
+}
+.workflow-steps li span {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  margin: 0 auto 4px;
+  border: 1px solid rgb(71 85 105);
+  border-radius: 999px;
+  font-family: var(--font-mono), Consolas, monospace;
+}
+.workflow-steps li.is-done { color: rgb(250 204 21); }
+.workflow-steps li.is-done span {
+  border-color: rgb(250 204 21);
+  background: rgb(250 204 21 / 0.12);
+}
+.workflow-steps small { white-space: nowrap; }
+@media (max-width: 640px) {
+  .workflow-steps { gap: 2px; }
+  .workflow-steps small { font-size: 9px; }
 }

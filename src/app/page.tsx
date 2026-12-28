@@ -99,6 +99,9 @@ export default function Home() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState(""),
+    [deskFilter, setDeskFilter] = useState("all"),
+    [repairTypeFilter, setRepairTypeFilter] = useState("all"),
+    [showClosed, setShowClosed] = useState(false),
     [count, setCount] = useState(0),
     [theme, setTheme] = useState<"dark" | "light">("dark"),
     [sound, setSound] = useState(true),
@@ -271,21 +274,34 @@ export default function Home() {
 
   const toggleSound = () => setSound(sfx.toggle());
 
-  const shown = useMemo(
-    () =>
-      tickets.filter(
-        (t) =>
-          (tab !== "diagnosis" ||
-            ["pending_diagnosis", "awaiting_customer_approval"].includes(
-              t.status,
-            )) &&
-          (tab !== "delivery" || t.status === "ready_for_delivery") &&
-          `${t.reference} ${t.customer_name} ${t.customer_phone} ${t.brand} ${t.model}`
-            .toLowerCase()
-            .includes(search.toLowerCase()),
-      ),
-    [tickets, tab, search],
-  );
+  const shown = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return tickets.filter((t) => {
+      const tabMatch =
+        (tab !== "diagnosis" || ["pending_diagnosis", "awaiting_customer_approval"].includes(t.status)) &&
+        (tab !== "delivery" || t.status === "ready_for_delivery");
+      const searchMatch = !needle ||
+        `${t.reference} ${t.customer_name} ${t.customer_phone} ${t.brand} ${t.model} ${t.serial_imei || ""} ${t.security_code || ""}`
+          .toLowerCase().includes(needle);
+      return tabMatch && searchMatch &&
+        (deskFilter === "all" || String(t.desk_id || "") === deskFilter) &&
+        (repairTypeFilter === "all" || t.repair_type === repairTypeFilter) &&
+        (showClosed || !["delivered", "cancelled"].includes(t.status));
+    });
+  }, [tickets, tab, search, deskFilter, repairTypeFilter, showClosed]);
+
+  const kanbanColumns = useMemo(() => [
+    { status: "pending_diagnosis", label: "قيد التشخيص", icon: Stethoscope },
+    { status: "awaiting_customer_approval", label: "بانتظار موافقة العميل", icon: Clock },
+    { status: "awaiting_parts", label: "بانتظار قطعة", icon: Package },
+    { status: "assigned_to_desk", label: "مسند للطاولة / بانتظار الكود", icon: ShieldCheck },
+    { status: "in_repair", label: "قيد الإصلاح", icon: Wrench },
+    { status: "ready_for_delivery", label: "جاهز للتسليم", icon: PackageCheck },
+    { status: "closed", label: "تم التسليم / ملغى", icon: CheckCircle2 },
+  ].map((column) => ({
+    ...column,
+    tickets: shown.filter((t) => column.status === "closed" ? ["delivered", "cancelled"].includes(t.status) : t.status === column.status),
+  })), [shown]);
 
   const run = async (fn: () => Promise<void>, refreshAfter = true) => {
     if (busy) return;
@@ -682,81 +698,58 @@ export default function Home() {
 
         {["tickets", "diagnosis", "delivery"].includes(tab) && (
           <>
-            <div className="toolbar">
+            <div className="toolbar kanban-toolbar">
               <div className="search-box">
                 <Search size={17} />
                 <input
                   aria-label="بحث الطلبات"
                   className="input"
-                  placeholder="بحث باسم العميل أو الهاتف أو رقم الطلب…"
+                  placeholder="عميل، هاتف، IMEI، جهاز أو كود…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
+              {(admin || user.role === "RECEPTION") && (
+                <select className="input filter-select" value={deskFilter} onChange={(e) => setDeskFilter(e.target.value)} aria-label="تصفية الطاولة">
+                  <option value="all">كل الطاولات</option>
+                  {desks.map((desk) => <option key={desk.id} value={desk.id}>{desk.name}</option>)}
+                </select>
+              )}
+              <select className="input filter-select" value={repairTypeFilter} onChange={(e) => setRepairTypeFilter(e.target.value)} aria-label="تصفية نوع الإصلاح">
+                <option value="all">كل أنواع الإصلاح</option>
+                <option value="instant">إصلاح فوري</option>
+                <option value="standard">إصلاح عادي</option>
+              </select>
+              <button type="button" className={`btn btn-sm ${showClosed ? "btn-gold" : "btn-muted"}`} onClick={() => setShowClosed((value) => !value)}>
+                {showClosed ? "إخفاء المنتهية" : "إظهار المنتهية"}
+              </button>
               <span className="chip num">{shown.length} طلب</span>
             </div>
 
-            {shown.length ? (
-              <div className="ticket-grid">
-                {shown.map((t) => (
-                  <button
-                    className="card card-hover ticket-card"
-                    key={t.id}
-                    data-status={t.status}
-                    onClick={() => {
-                      // Cancel any pending request for this ticket
+            <div className="kanban-board" aria-label="لوحة حالات الطلبات">
+              {kanbanColumns.map((column) => (
+                <section className={`kanban-column ${column.status === "closed" ? "kanban-column-closed" : ""}`} key={column.status}>
+                  <header className="kanban-column-head">
+                    <div><column.icon size={16} /><strong>{column.label}</strong></div>
+                    <span className={`chip num ${column.status === "pending_diagnosis" && column.tickets.length > 10 ? "chip-warning" : ""}`}>{column.tickets.length}</span>
+                  </header>
+                  {column.status === "pending_diagnosis" && column.tickets.length > 10 && <div className="kanban-warning"><AlertTriangle size={14} /> ضغط تشخيص مرتفع</div>}
+                  <div className="kanban-column-body">
+                    {column.tickets.map((t) => <TicketKanbanCard key={t.id} ticket={t} onOpen={(ticket) => {
                       abortControllerRef.current?.abort();
                       const controller = new AbortController();
                       abortControllerRef.current = controller;
-                      
-                      // Optimistic update: show details immediately using already-loaded list data
-                      selectedIdRef.current = t.id;
-                      setSelected(t);
-                      // Fetch fresh details in background, cancel if stale
-                      void run(async () => {
-                        const ticket = await api<Ticket>(`/tickets/${t.id}`, "GET", undefined, false, controller.signal);
-                        if (selectedIdRef.current === t.id && !controller.signal.aborted) {
-                          setSelected(ticket);
-                        }
-                      }, false);
-                    }}
-                  >
-                    <div className="ticket-top">
-                      <span className={`badge status-${t.status}`}>
-                        {labels[t.status]}
-                      </span>
-                      <span className="ticket-ref">#{t.id}</span>
-                    </div>
-                    <div>
-                      <h2 className="ticket-device">
-                        {t.brand} {t.model}
-                      </h2>
-                      <p className="ticket-customer">
-                        <User size={14} />
-                        {t.customer_name}
-                      </p>
-                    </div>
-                    <p className="ticket-issue">{t.reported_issue}</p>
-                    <div className="ticket-foot">
-                      <strong className="ticket-price money">
-                        {money(Number(t.estimated_cost) + Number(t.parts_cost))}
-                      </strong>
-                      <Countdown
-                        due={t.delivery_due_at}
-                        status={t.status}
-                        pausedSeconds={t.timer_remaining_seconds}
-                      />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                icon={Inbox}
-                title="لا توجد طلبات في هذه القائمة"
-                text="جرّب تعديل كلمة البحث أو سجّل جهازاً جديداً من قائمة استلام الجهاز."
-              />
-            )}
+                      selectedIdRef.current = ticket.id;
+                      setSelected(ticket);
+                      void api<Ticket>(`/tickets/${ticket.id}`, "GET", undefined, false, controller.signal).then((fresh) => {
+                        if (selectedIdRef.current === ticket.id && !controller.signal.aborted) setSelected(fresh);
+                      }).catch(() => undefined);
+                    }} />)}
+                    {!column.tickets.length && <span className="kanban-empty">لا توجد أجهزة</span>}
+                  </div>
+                </section>
+              ))}
+            </div>
           </>
         )}
 
@@ -808,13 +801,6 @@ export default function Home() {
                 name="device_passcode"
                 type="password"
               />
-              <label className="field">
-                <span>نوع الإصلاح</span>
-                <select name="repair_type" className="input">
-                  <option value="standard">إصلاح عادي</option>
-                  <option value="instant">إصلاح فوري</option>
-                </select>
-              </label>
             </div>
             <label className="field">
               <span>العطل المبلغ عنه</span>
@@ -1489,6 +1475,7 @@ export default function Home() {
                 >
                   {labels[selected.status]}
                 </span>
+                <WorkflowSteps status={selected.status} />
               </div>
               <button
                 aria-label="إغلاق"
@@ -1562,9 +1549,11 @@ export default function Home() {
                   <div className="kv-item">
                     <span>نوع الإصلاح</span>
                     <strong>
-                      {selected.repair_type === "instant"
-                        ? "إصلاح فوري"
-                        : "إصلاح عادي"}
+                      {selected.repair_type
+                        ? selected.repair_type === "instant"
+                          ? "إصلاح فوري"
+                          : "إصلاح عادي"
+                        : "يحدد بعد موافقة العميل"}
                     </strong>
                   </div>
                   <div className="kv-item">
@@ -1642,7 +1631,7 @@ export default function Home() {
                     </table>
                   </div>
                   <p className="muted-note">
-                    تُخصم هذه القطع من المخزون تلقائياً عند تأكيد موافقة العميل فقط.
+                    هذه قطع مخططة للتقدير. تُخصم من المخزون فقط عند بدء الفني للإصلاح وتأكيد استخدامها.
                   </p>
                 </div>
               )}
@@ -1650,11 +1639,42 @@ export default function Home() {
               {reception && selected.status === "awaiting_customer_approval" && (
                 <div className="modal-section">
                   <h3>موافقة العميل والتحويل</h3>
+                  {!selected.approved_at && (
+                    <label className="field">
+                      <span>نوع الإصلاح</span>
+                      <select
+                        className="input"
+                        value={selected.repair_type || "standard"}
+                        onChange={(e) =>
+                          void run(async () =>
+                            update({ repair_type: e.target.value }),
+                          )
+                        }
+                        disabled={busy}
+                      >
+                        <option value="standard">إصلاح عادي</option>
+                        <option value="instant">إصلاح فوري</option>
+                      </select>
+                      <small className="field-hint">
+                        العادي: 24 ساعة · الفوري: 4 ساعات. يبدأ المؤقت عند بدء الفني للإصلاح.
+                      </small>
+                    </label>
+                  )}
+                  {selected.repair_type && (
+                    <p className="muted-note">
+                      نوع الإصلاح: {selected.repair_type === "instant" ? "فوري" : "عادي"}
+                    </p>
+                  )}
                   <button
                     disabled={busy || !!selected.approved_at}
                     className={`btn ${selected.approved_at ? "btn-muted" : "btn-gold"}`}
                     onClick={() =>
-                      void run(async () => update({ approved: true }))
+                      void run(async () =>
+                        update({
+                          approved: true,
+                          repair_type: selected.repair_type || "standard",
+                        }),
+                      )
                     }
                   >
                     {selected.approved_at ? (
@@ -1718,7 +1738,7 @@ export default function Home() {
               )}
 
               {(tech || admin) &&
-                selected.status === "assigned_to_desk" &&
+                ["assigned_to_desk", "awaiting_parts"].includes(selected.status) &&
                 !selected.unlocked_at && (
                 <form
                   className="modal-section"
@@ -1758,6 +1778,7 @@ export default function Home() {
                       ...(v.delivery_minutes
                         ? { delivery_minutes: Number(v.delivery_minutes) }
                         : {}),
+                      confirm_parts: true,
                     });
                     setSelected(await api<Ticket>(`/tickets/${selected.id}`));
                   })}
@@ -1767,21 +1788,46 @@ export default function Home() {
                       ? "استئناف الإصلاح"
                       : "بدء الإصلاح"}
                   </h3>
-                  {selected.status === "awaiting_parts" ? (
+                  {selected.status === "awaiting_parts" &&
+                    (selected.missing_parts?.length ?? 0) > 0 && (
+                    <div className="alert alert-error">
+                      <AlertTriangle size={17} />
+                      قطع مفقودة: {selected.missing_parts!.join("، ")}. لا يمكن بدء
+                      الإصلاح حتى تتوفر في المخزون.
+                    </div>
+                  )}
+                  {selected.status === "awaiting_parts" &&
+                    (selected.missing_parts?.length ?? 0) === 0 && (
                     <div className="alert alert-warning">
                       <Clock size={17} />
-                      المؤقت متوقف حتى تتوفر القطعة المطلوبة.
+                      المؤقت متوقف. تأكيد استخدام القطع قبل البدء.
                     </div>
-                  ) : (
+                  )}
+                  {selected.status !== "awaiting_parts" && (
                     <Field
                       label="مدة الإصلاح بالدقائق"
                       name="delivery_minutes"
                       type="number"
-                      required
                     />
                   )}
+                  {selected.requested_parts?.length ? (
+                    <div className="modal-section">
+                      <h4>تأكيد استخدام القطع</h4>
+                      <p className="muted-note">
+                        تُخصم القطع من المخزون فقط عند تأكيد استخدامها.
+                      </p>
+                      <p className="muted-note">سيتم خصم القطع عند الضغط على «بدء الإصلاح» فقط.</p>
+                    </div>
+                  ) : null}
                   <div className="form-actions">
-                    <button disabled={busy} className="btn btn-gold">
+                    <button
+                      disabled={
+                        busy ||
+                        (selected.status === "awaiting_parts" &&
+                          (selected.missing_parts?.length ?? 0) > 0)
+                      }
+                      className="btn btn-gold"
+                    >
                       <Wrench size={16} />
                       {selected.status === "awaiting_parts"
                         ? "بدء الإصلاح واستئناف المؤقت"
@@ -1854,63 +1900,6 @@ export default function Home() {
                   </form>
                 )}
 
-              {((diagnosis &&
-                ["pending_diagnosis", "awaiting_customer_approval"].includes(
-                  selected.status,
-                )) ||
-                ((tech || admin) &&
-                   ["awaiting_parts", "in_repair"].includes(selected.status) &&
-                   selected.unlocked_at)) && (
-                <form
-                  className="modal-section"
-                  onSubmit={form(async (v) => {
-                    await api(
-                      `/tickets/${selected.id}/consume-parts`,
-                      "POST",
-                      {
-                        parts: [
-                          {
-                            inventory_item_id: Number(v.part),
-                            quantity: Number(v.quantity),
-                          },
-                        ],
-                      },
-                    );
-                    setSelected(
-                      await api<Ticket>(`/tickets/${selected.id}`),
-                    );
-                  })}
-                >
-                  <h3>صرف قطعة غيار</h3>
-                  <div className="form-grid">
-                    <label className="field">
-                      <span>القطعة</span>
-                      <select className="input" name="part" required>
-                        {parts
-                          .filter((p) => p.stock_quantity > 0)
-                          .map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} · {p.stock_quantity} متوفر
-                            </option>
-                          ))}
-                      </select>
-                    </label>
-                    <Field
-                      label="الكمية"
-                      name="quantity"
-                      type="number"
-                      defaultValue="1"
-                      required
-                    />
-                  </div>
-                  <div className="form-actions">
-                    <button disabled={busy} className="btn btn-muted">
-                      <Boxes size={15} />
-                      صرف من المخزون
-                    </button>
-                  </div>
-                </form>
-              )}
             </div>
 
             {reception ||
@@ -2070,6 +2059,38 @@ export default function Home() {
   );
 }
 
+function WorkflowSteps({ status }: { status: string }) {
+  const steps = [
+    ["pending_diagnosis", "استلام"],
+    ["pending_diagnosis", "تشخيص"],
+    ["awaiting_customer_approval", "موافقة"],
+    ["assigned_to_desk", "طاولة الفني"],
+    ["ready_for_delivery", "جاهز"],
+    ["delivered", "تم التسليم"],
+  ] as const;
+  const order: Record<string, number> = {
+    pending_diagnosis: 0,
+    awaiting_customer_approval: 2,
+    awaiting_parts: 3,
+    assigned_to_desk: 3,
+    in_repair: 3,
+    ready_for_delivery: 4,
+    delivered: 5,
+    cancelled: -1,
+  };
+  const active = order[status] ?? 0;
+  return (
+    <ol className="workflow-steps" aria-label="مراحل الطلب">
+      {steps.map(([key, label], index) => (
+        <li key={`${key}-${label}`} className={index <= active ? "is-done" : ""}>
+          <span>{index + 1}</span>
+          <small>{label}</small>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function DiagnosisForm({
   ticket,
   parts,
@@ -2097,7 +2118,7 @@ function DiagnosisForm({
       quantity: part.quantity,
     })),
   );
-  const available = parts.filter((p) => p.stock_quantity > 0);
+  const available = parts;
   const priced = rows.map((row) => {
     const item = parts.find((p) => p.id === row.inventory_item_id);
     return {
@@ -2149,8 +2170,8 @@ function DiagnosisForm({
       <div className="modal-section">
         <h3>قطع الغيار المطلوبة</h3>
         <p className="muted-note">
-          اختيار القطع هنا يحسب سعر الإصلاح فقط، ولا يخصم من المخزون إلا بعد
-          موافقة العميل.
+          اختيار القطع هنا يضيفها إلى التقدير فقط. لا يخصم المخزون حتى يفتح
+          الفني الجهاز ويؤكد بدء الإصلاح.
         </p>
         {priced.length ? (
           <div className="invoice-lines">
@@ -2194,7 +2215,7 @@ function DiagnosisForm({
                   name={`part-qty-${index}`}
                   type="number"
                   min="1"
-                  max={String(row.item?.stock_quantity ?? 1)}
+                  max="1000000"
                   value={String(row.quantity)}
                   onChange={(e) =>
                     setRows((current) =>
@@ -2881,6 +2902,34 @@ function fileToDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("تعذر قراءة ملف الشعار"));
     reader.readAsDataURL(file);
   });
+}
+
+function TicketKanbanCard({
+  ticket,
+  onOpen,
+}: {
+  ticket: Ticket;
+  onOpen: (ticket: Ticket) => void;
+}) {
+  const closed = ticket.status === "delivered" || ticket.status === "cancelled";
+  const missing = ticket.missing_parts?.length || 0;
+  return (
+    <button className="kanban-ticket card-hover" data-status={ticket.status} onClick={() => onOpen(ticket)}>
+      <div className="kanban-ticket-top">
+        <span className="ticket-ref">#{ticket.id}</span>
+        <span className={`badge status-${ticket.status}`}>{labels[ticket.status]}</span>
+      </div>
+      <strong className="kanban-ticket-customer"><User size={14} /> {ticket.customer_name}</strong>
+      <span className="kanban-ticket-device">{ticket.brand} {ticket.model}</span>
+      <div className="kanban-ticket-meta">
+        <code>{ticket.security_code || "••••"}</code>
+        {ticket.desk_id ? <span>طاولة {ticket.desk_id}</span> : null}
+      </div>
+      {ticket.status === "awaiting_parts" && <div className="kanban-ticket-alert"><Package size={13} /> {missing ? `${missing} قطعة ناقصة` : "بانتظار توفر القطع"}<span>مؤقت متوقف</span></div>}
+      {ticket.status === "in_repair" && <div className="kanban-ticket-timer"><Countdown due={ticket.delivery_due_at} status={ticket.status} pausedSeconds={ticket.timer_remaining_seconds} /></div>}
+      {!closed && ticket.status !== "in_repair" && <span className="kanban-ticket-action">فتح التفاصيل ←</span>}
+    </button>
+  );
 }
 
 function StatCard({
