@@ -169,6 +169,12 @@ export async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const credential = token.get();
+  const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const timeout = AbortSignal.timeout(15000);
+  const requestSignal = signal
+    ? (AbortSignal as typeof AbortSignal & { any?: (signals: AbortSignal[]) => AbortSignal }).any?.([signal, timeout]) || signal
+    : timeout;
   let response: Response;
   try {
     response = await fetch(
@@ -177,6 +183,7 @@ export async function api<T>(
         method,
         headers: {
           Accept: "application/json",
+          "X-Request-ID": requestId,
           ...(body ? { "Content-Type": "application/json" } : {}),
           ...(!publicRequest && credential
             ? { Authorization: `Bearer ${credential}` }
@@ -184,13 +191,21 @@ export async function api<T>(
         },
         body: body ? JSON.stringify(body) : undefined,
         cache: "no-store",
-        signal: signal ?? AbortSignal.timeout(15000),
+        signal: requestSignal,
       },
     );
+    if (process.env.NODE_ENV !== "production") {
+      console.debug(`[api] ${method} ${path} ${response.status} ${Math.round((performance.now() - started) * 10) / 10}ms`, {
+        requestId,
+        serverTiming: response.headers.get("Server-Timing"),
+      });
+    }
   } catch (e) {
-    if (e instanceof DOMException && e.name === "TimeoutError") {
+    if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError")) {
       throw new Error(
-        "انتهت مهلة الاتصال بالخادم. شغّل backend باستخدام start-api.ps1 ثم أعد المحاولة.",
+        signal?.aborted
+          ? "تم إلغاء الطلب القديم لأن هناك طلباً أحدث."
+          : "انتهت مهلة الاتصال بالخادم. تأكد من تشغيل MySQL وLaravel باستخدام start-api.ps1.",
       );
     }
     if (e instanceof TypeError) {

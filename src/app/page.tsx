@@ -111,6 +111,7 @@ export default function Home() {
     [invoices, setInvoices] = useState<AccountingInvoice[]>([]),
     [people, setPeople] = useState<Person[]>([]),
     [statement, setStatement] = useState<PersonStatement | null>(null);
+  const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const abortControllerRef = useRef<AbortController | null>(null);
   const selectedIdRef = useRef<number | null>(null);
   const [intakeName, setIntakeName] = useState("");
@@ -303,20 +304,35 @@ export default function Home() {
     tickets: shown.filter((t) => column.status === "closed" ? ["delivered", "cancelled"].includes(t.status) : t.status === column.status),
   })), [shown]);
 
-  const run = async (fn: () => Promise<void>, refreshAfter = true) => {
-    if (busy) return;
-    setBusy(true);
+  const run = async (fn: () => Promise<void>, refreshAfter = true, actionKey = "global") => {
+    if (pendingActions.has(actionKey)) return;
+    setPendingActions((current) => new Set(current).add(actionKey));
+    if (actionKey === "global") setBusy(true);
     setError("");
     try {
       await fn();
-      if (refreshAfter && user && token.get()) await refresh(user);
+      // Mutations already return the changed resource. Do not make the user
+      // wait for every dashboard read before the button becomes responsive.
+      // Refresh in the background so a slow secondary read cannot block the UI.
+      if (refreshAfter && user && token.get()) {
+        void refresh(user).catch((e) =>
+          setError(e instanceof Error ? e.message : "تعذر تحديث البيانات"),
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "تعذر تنفيذ العملية");
       sfx.play("error");
     } finally {
-      setBusy(false);
+      setPendingActions((current) => {
+        const next = new Set(current);
+        next.delete(actionKey);
+        return next;
+      });
+      if (actionKey === "global") setBusy(false);
     }
   };
+
+  const pending = (actionKey: string) => pendingActions.has(actionKey);
 
   const form =
     (fn: (v: Record<string, FormDataEntryValue>) => Promise<void>) =>
@@ -1593,14 +1609,14 @@ export default function Home() {
                   key={selected.id}
                   ticket={selected}
                   parts={parts}
-                  busy={busy}
+                  busy={busy || pending("diagnosis")}
                   onSubmit={(payload) =>
-                    void run(async () =>
-                      update({
+                    void run(async () => {
+                      await update({
                         ...payload,
                         status: "awaiting_customer_approval",
-                      }),
-                    )
+                      });
+                    }, true, "diagnosis")
                   }
                 />
               )}
@@ -1666,15 +1682,15 @@ export default function Home() {
                     </p>
                   )}
                   <button
-                    disabled={busy || !!selected.approved_at}
+                    disabled={pending("approval") || !!selected.approved_at}
                     className={`btn ${selected.approved_at ? "btn-muted" : "btn-gold"}`}
                     onClick={() =>
-                      void run(async () =>
-                        update({
+                      void run(async () => {
+                        await update({
                           approved: true,
                           repair_type: selected.repair_type || "standard",
-                        }),
-                      )
+                        });
+                      }, true, "approval")
                     }
                   >
                     {selected.approved_at ? (
