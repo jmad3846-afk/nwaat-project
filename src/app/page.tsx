@@ -930,6 +930,18 @@ export default function Home() {
                     required
                   />
                   <Field
+                    label="سعر SYP"
+                    name="price_syp"
+                    type="number"
+                    required
+                  />
+                  <Field
+                    label="سعر USD"
+                    name="price_usd"
+                    type="number"
+                    required
+                  />
+                  <Field
                     label="سعر البيع"
                     name="sale_price"
                     type="number"
@@ -1001,6 +1013,8 @@ export default function Home() {
                                   await api(`/inventory/${p.id}`, "PUT", {
                                     ...p,
                                     stock_quantity: Number(v.qty),
+                                    price_syp: Number(v.price_syp),
+                                    price_usd: Number(v.price_usd),
                                     sale_price: Number(v.sale_price),
                                   });
                                 })}
@@ -1022,6 +1036,24 @@ export default function Home() {
                                   min="0"
                                   step="any"
                                   defaultValue={p.sale_price}
+                                />
+                                <input
+                                  aria-label="سعر SYP"
+                                  className="input"
+                                  name="price_syp"
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  defaultValue={p.price_syp}
+                                />
+                                <input
+                                  aria-label="سعر USD"
+                                  className="input"
+                                  name="price_usd"
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  defaultValue={p.price_usd}
                                 />
                                 <button
                                   disabled={busy}
@@ -1587,6 +1619,7 @@ export default function Home() {
                     {money(
                       Number(selected.estimated_cost) +
                         Number(selected.parts_cost),
+                      selected.currency || "SYP",
                     )}
                   </strong>
                 </div>
@@ -1692,7 +1725,7 @@ export default function Home() {
                             <td>{p.name}</td>
                             <td className="num">{p.quantity}</td>
                             <td className="num">
-                              {money(Number(p.unit_price) * p.quantity)}
+                              {money(Number(p.unit_price) * p.quantity, selected.currency || "SYP")}
                             </td>
                           </tr>
                         ))}
@@ -2196,7 +2229,9 @@ function DiagnosisForm({
     Number(ticket.estimated_cost) || 0,
   );
   const [currency, setCurrency] = useState<"SYP" | "USD">(ticket.currency || "SYP");
-  const [exchangeRate, setExchangeRate] = useState(Number(ticket.exchange_rate || 1));
+  const [exchangeRate, setExchangeRate] = useState<number>(
+    currency === "USD" ? 1 : Number(ticket.exchange_rate || ""),
+  );
   const [rows, setRows] = useState<
     Array<{ inventory_item_id: number; quantity: number }>
   >(
@@ -2232,7 +2267,7 @@ function DiagnosisForm({
           diagnosis,
           estimated_cost: Number(serviceCost || 0),
           currency,
-          exchange_rate: Number(exchangeRate || 1),
+          exchange_rate: currency === "USD" ? 1 : Number(exchangeRate || 0),
           requested_parts: rows,
         });
       }}
@@ -2257,8 +2292,10 @@ function DiagnosisForm({
         required
       />
       <div className="form-grid">
-        <label className="field"><span>عملة التقدير</span><select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as "SYP" | "USD")}><option value="SYP">ليرة سورية (افتراضي)</option><option value="USD">دولار أمريكي</option></select></label>
-        <Field label="سعر الصرف المثبت" name="diagnosis-exchange-rate" type="number" min="0.0001" value={String(exchangeRate)} onChange={(e) => setExchangeRate(Number(e.target.value))} required />
+        <label className="field"><span>عملة التقدير</span><select className="input" value={currency} onChange={(e) => { const next = e.target.value as "SYP" | "USD"; setCurrency(next); setExchangeRate(next === "USD" ? 1 : (Number(ticket.exchange_rate) || 0)); }}><option value="SYP">ليرة سورية (افتراضي)</option><option value="USD">دولار أمريكي</option></select></label>
+        {currency === "SYP" && (
+          <Field label="سعر الصرف المثبت" name="diagnosis-exchange-rate" type="number" min="0.0001" value={String(exchangeRate)} onChange={(e) => setExchangeRate(Number(e.target.value))} required />
+        )}
       </div>
       <div className="modal-section">
         <h3>قطع الغيار المطلوبة</h3>
@@ -2325,7 +2362,7 @@ function DiagnosisForm({
                   required
                 />
                 <strong className="invoice-line-total">
-                  {money(row.lineTotal)}
+                  {money(row.lineTotal, currency)}
                 </strong>
                 <button
                   type="button"
@@ -2357,10 +2394,10 @@ function DiagnosisForm({
       </div>
       <div className="invoice-total">
         <span>
-          تكلفة الخدمة {money(Number(serviceCost || 0))} + قطع الغيار{" "}
-          {money(partsTotal)}
+          تكلفة الخدمة {money(Number(serviceCost || 0), currency)} + قطع الغيار{" "}
+          {money(partsTotal, currency)}
         </span>
-        <strong>{money(total)}</strong>
+        <strong>{money(total, currency)}</strong>
       </div>
       <div className="form-actions">
         <button disabled={busy} className="btn btn-gold">

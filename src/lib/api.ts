@@ -273,7 +273,5 @@ export const labels: Record<string, string> = {
   delivered: "تم التسليم",
   cancelled: "ملغي",
 };
-export const money = (v: number | string) =>
-  new Intl.NumberFormat("ar-SY", { style: "currency", currency: "USD" }).format(
-    Number(v),
-  );
+export const money = (v: number | string, currency: "SYP" | "USD" = "SYP") =>
+  new Intl.NumberFormat("ar-SY", { style: "currency", currency }).format(Number(v));
