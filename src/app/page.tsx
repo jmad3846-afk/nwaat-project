@@ -112,6 +112,8 @@ export default function Home() {
     [deskFilter, setDeskFilter] = useState("all"),
     [repairTypeFilter, setRepairTypeFilter] = useState("all"),
     [showClosed, setShowClosed] = useState(false),
+    [deliveredCount, setDeliveredCount] = useState(0),
+    [archiveOpen, setArchiveOpen] = useState(false),
     [count, setCount] = useState(0),
     [theme, setTheme] = useState<"dark" | "light">("dark"),
     [sound, setSound] = useState(true),
@@ -121,6 +123,7 @@ export default function Home() {
     [invoices, setInvoices] = useState<AccountingInvoice[]>([]),
     [people, setPeople] = useState<Person[]>([]),
     [statement, setStatement] = useState<PersonStatement | null>(null);
+  const [checkoutMode, setCheckoutMode] = useState<"cash" | "credit">("cash");
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const abortControllerRef = useRef<AbortController | null>(null);
   const selectedIdRef = useRef<number | null>(null);
@@ -147,15 +150,19 @@ export default function Home() {
 
   const refresh = useCallback(async (u: TUser) => {
     const sessionToken = token.get();
-    const [ts, ps, ds] = await Promise.all([
+    const [ts, ps, ds, archiveSummary] = await Promise.all([
       all<Ticket>("/tickets"),
       all<Part>("/inventory"),
       all<Desk>("/desks"),
+      u.role === "ADMIN" || u.role === "RECEPTION"
+        ? api<{ total: number }>("/tickets/delivered-archive?per_page=1")
+        : Promise.resolve({ total: 0 }),
     ]);
     if (!sessionToken || token.get() !== sessionToken) return;
     setTickets(ts);
     setParts(ps);
     setDesks(ds);
+    setDeliveredCount(archiveSummary.total);
     if (u.role === "ADMIN") {
       const [a, b] = await Promise.all([
         all<TUser>("/staff?type=current"),
@@ -318,10 +325,11 @@ export default function Home() {
     { status: "assigned_to_desk", label: "مسند للطاولة / بانتظار الكود", icon: ShieldCheck },
     { status: "in_repair", label: "قيد الإصلاح", icon: Wrench },
     { status: "ready_for_delivery", label: "جاهز للتسليم", icon: PackageCheck },
-    { status: "closed", label: "تم التسليم / ملغى", icon: CheckCircle2 },
+    { status: "delivered", label: "تم التسليم", icon: CheckCircle2 },
+    { status: "cancelled", label: "ملغى", icon: X },
   ].map((column) => ({
     ...column,
-    tickets: shown.filter((t) => column.status === "closed" ? ["delivered", "cancelled"].includes(t.status) : t.status === column.status),
+    tickets: column.status === "delivered" ? [] : shown.filter((t) => t.status === column.status),
   })), [shown]);
 
   const run = async (fn: () => Promise<void>, refreshAfter = true, actionKey = "global") => {
@@ -764,10 +772,10 @@ export default function Home() {
 
             <div className="kanban-board" aria-label="لوحة حالات الطلبات">
               {kanbanColumns.map((column) => (
-                <section className={`kanban-column ${column.status === "closed" ? "kanban-column-closed" : ""}`} key={column.status}>
-                  <header className="kanban-column-head">
+                <section className={`kanban-column ${column.status === "delivered" ? "kanban-column-closed" : ""}`} key={column.status}>
+                  <header className={`kanban-column-head ${column.status === "delivered" ? "kanban-archive-trigger" : ""}`} onClick={column.status === "delivered" ? () => setArchiveOpen(true) : undefined} role={column.status === "delivered" ? "button" : undefined} tabIndex={column.status === "delivered" ? 0 : undefined}>
                     <div><column.icon size={16} /><strong>{column.label}</strong></div>
-                    <span className={`chip num ${column.status === "pending_diagnosis" && column.tickets.length > 10 ? "chip-warning" : ""}`}>{column.tickets.length}</span>
+                    <span className={`chip num ${column.status === "pending_diagnosis" && column.tickets.length > 10 ? "chip-warning" : ""}`}>{column.status === "delivered" ? deliveredCount : column.tickets.length}</span>
                   </header>
                   {column.status === "pending_diagnosis" && column.tickets.length > 10 && <div className="kanban-warning"><AlertTriangle size={14} /> ضغط تشخيص مرتفع</div>}
                   <div className="kanban-column-body">
@@ -781,11 +789,12 @@ export default function Home() {
                         if (selectedIdRef.current === ticket.id && !controller.signal.aborted) setSelected(fresh);
                       }).catch(() => undefined);
                     }} />)}
-                    {!column.tickets.length && <span className="kanban-empty">لا توجد أجهزة</span>}
+                    {column.status === "delivered" ? <button className="kanban-archive-open" onClick={() => setArchiveOpen(true)}>فتح أرشيف التسليم ←</button> : !column.tickets.length && <span className="kanban-empty">لا توجد أجهزة</span>}
                   </div>
                 </section>
               ))}
             </div>
+            {archiveOpen && <DeliveredArchiveModal count={deliveredCount} onClose={() => setArchiveOpen(false)} onReceipt={(id) => void run(async () => openReceipt(id), false)} />}
           </>
         )}
 
@@ -1148,6 +1157,7 @@ export default function Home() {
               })
             }
             onClose={() => setStatement(null)}
+            onVoucher={(payload) => void run(async () => { await api("/accounting/vouchers", "POST", payload); if (statement) setStatement(await api<PersonStatement>(`/people/${statement.person.id}`)); })}
           />
         )}
 
@@ -1995,22 +2005,18 @@ export default function Home() {
                       إشعار واتساب
                     </a>
                     {reception && (
-                      <button
-                        disabled={busy}
-                        className="btn btn-gold"
-                        onClick={() =>
-                          void run(async () => {
-                            await api(
-                              `/tickets/${selected.id}/checkout`,
-                              "PUT",
-                            );
+                      <>
+                        <span className="chip">عملة التذكرة: {selected.currency || "SYP"}</span>
+                        <select className="input input-compact" value={checkoutMode} onChange={(event) => setCheckoutMode(event.target.value as "cash" | "credit")} aria-label="طريقة التسوية"><option value="cash">نقدي</option><option value="credit">آجل / على الحساب</option></select>
+                        <button
+                          disabled={busy}
+                          className="btn btn-gold"
+                          onClick={() => void run(async () => {
+                            await api(`/tickets/${selected.id}/checkout`, "PUT", { settlement_mode: checkoutMode });
                             setSelected(null);
-                          })
-                        }
-                      >
-                        <CheckCircle2 size={16} />
-                        تأكيد التسليم
-                      </button>
+                          })}
+                        ><CheckCircle2 size={16} /> تأكيد التسليم</button>
+                      </>
                     )}
                   </>
                 )}
@@ -2180,6 +2186,8 @@ function DiagnosisForm({
   onSubmit: (payload: {
     diagnosis: string;
     estimated_cost: number;
+    currency: "SYP" | "USD";
+    exchange_rate: number;
     requested_parts: Array<{ inventory_item_id: number; quantity: number }>;
   }) => void;
 }) {
@@ -2187,6 +2195,8 @@ function DiagnosisForm({
   const [serviceCost, setServiceCost] = useState(
     Number(ticket.estimated_cost) || 0,
   );
+  const [currency, setCurrency] = useState<"SYP" | "USD">(ticket.currency || "SYP");
+  const [exchangeRate, setExchangeRate] = useState(Number(ticket.exchange_rate || 1));
   const [rows, setRows] = useState<
     Array<{ inventory_item_id: number; quantity: number }>
   >(
@@ -2201,7 +2211,7 @@ function DiagnosisForm({
     return {
       ...row,
       item,
-      lineTotal: Number(item?.unit_cost || 0) * row.quantity,
+      lineTotal: Number((currency === "USD" ? item?.price_usd : item?.price_syp) || 0) * row.quantity,
     };
   });
   const partsTotal = priced.reduce((sum, row) => sum + row.lineTotal, 0);
@@ -2221,6 +2231,8 @@ function DiagnosisForm({
         onSubmit({
           diagnosis,
           estimated_cost: Number(serviceCost || 0),
+          currency,
+          exchange_rate: Number(exchangeRate || 1),
           requested_parts: rows,
         });
       }}
@@ -2244,10 +2256,14 @@ function DiagnosisForm({
         onChange={(e) => setServiceCost(Number(e.target.value))}
         required
       />
+      <div className="form-grid">
+        <label className="field"><span>عملة التقدير</span><select className="input" value={currency} onChange={(e) => setCurrency(e.target.value as "SYP" | "USD")}><option value="SYP">ليرة سورية (افتراضي)</option><option value="USD">دولار أمريكي</option></select></label>
+        <Field label="سعر الصرف المثبت" name="diagnosis-exchange-rate" type="number" min="0.0001" value={String(exchangeRate)} onChange={(e) => setExchangeRate(Number(e.target.value))} required />
+      </div>
       <div className="modal-section">
         <h3>قطع الغيار المطلوبة</h3>
         <p className="muted-note">
-          اختيار القطع هنا يضيفها إلى التقدير فقط. لا يخصم المخزون حتى يفتح
+          الأسعار تُسحب تلقائيًا من قائمة {currency === "USD" ? "price_usd" : "price_syp"}. اختيار القطع هنا يضيفها إلى التقدير فقط. لا يخصم المخزون حتى يفتح
           الفني الجهاز ويؤكد بدء الإصلاح.
         </p>
         {priced.length ? (
@@ -2514,6 +2530,7 @@ function PeoplePanel({
   onSubmit,
   onOpen,
   onClose,
+  onVoucher,
 }: {
   people: Person[];
   statement: PersonStatement | null;
@@ -2521,9 +2538,14 @@ function PeoplePanel({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onOpen: (id: number) => void;
   onClose: () => void;
+  onVoucher: (payload: unknown) => void;
 }) {
   const [search, setSearch] = useState("");
   const [type, setType] = useState<"all" | Person["type"]>("all");
+  const [voucherType, setVoucherType] = useState<"receipt" | "payment">("receipt");
+  const [voucherCurrency, setVoucherCurrency] = useState<"SYP" | "USD">("SYP");
+  const [voucherAmount, setVoucherAmount] = useState(0);
+  const [voucherRate, setVoucherRate] = useState(1);
   const shown = people.filter((p) => {
     const inType = type === "all" || p.type === "both" || p.type === type;
     return (
@@ -2666,6 +2688,7 @@ function PeoplePanel({
               </button>
             </header>
             <div className="modal-body">
+              <form className="card card-pad form-section" onSubmit={(event) => { event.preventDefault(); onVoucher({ type: voucherType, person_id: statement.person.id, currency: voucherCurrency, cashbox: voucherCurrency, amount: voucherAmount, exchange_rate: voucherRate, notes: `سند ${voucherType === "receipt" ? "قبض" : "دفع"} للطرف ${statement.person.name}` }); setVoucherAmount(0); }}><h3>سند قبض / دفع</h3><div className="form-grid"><label className="field"><span>نوع السند</span><select className="input" value={voucherType} onChange={(e) => setVoucherType(e.target.value as "receipt" | "payment")}><option value="receipt">سند قبض</option><option value="payment">سند دفع</option></select></label><label className="field"><span>العملة والصندوق</span><select className="input" value={voucherCurrency} onChange={(e) => setVoucherCurrency(e.target.value as "SYP" | "USD")}><option value="SYP">صندوق الليرة السورية</option><option value="USD">صندوق الدولار</option></select></label><Field label="المبلغ" name="voucher-amount" type="number" value={String(voucherAmount)} onChange={(e) => setVoucherAmount(Number(e.target.value))} required /><Field label="سعر الصرف" name="voucher-rate" type="number" value={String(voucherRate)} onChange={(e) => setVoucherRate(Number(e.target.value))} required /></div><button className="btn btn-gold" disabled={busy || voucherAmount <= 0}>تسجيل السند</button></form>
               <div
                 className="stats-grid"
                 style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}
@@ -2683,6 +2706,7 @@ function PeoplePanel({
                   <strong>{money(statement.summary.balance_usd)}</strong>
                 </div>
               </div>
+              {statement.summary.balances && <div className="stats-grid" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 10 }}><div className="card cashbox-card"><span>رصيد الليرة السورية</span><strong>{statement.summary.balances.SYP.toLocaleString("ar-SY")} ل.س</strong></div><div className="card cashbox-card"><span>رصيد الدولار</span><strong>{statement.summary.balances.USD.toLocaleString("en-US")} $</strong></div></div>}
               {statement.invoices.length ? (
                 <div className="card table-wrap">
                   <table>
@@ -2727,6 +2751,7 @@ function PeoplePanel({
                   text="اربطه بفاتورة مبيعات أو شراء من صفحة الفواتير ليظهر كشف حسابه كاملًا."
                 />
               )}
+              {!!statement.vouchers?.length && <div className="card table-wrap" style={{ marginTop: 14 }}><table><thead><tr><th>التاريخ</th><th>السند</th><th>المرجع</th><th>المبلغ</th><th>الحالة</th></tr></thead><tbody>{statement.vouchers.map((voucher) => <tr key={voucher.id}><td>{new Date(voucher.created_at).toLocaleDateString("ar-SY")}</td><td>{voucher.type === "receipt" ? "سند قبض" : "سند دفع"}</td><td>{voucher.reference}</td><td>{voucher.amount} {voucher.currency}</td><td>{voucher.invoice_id ? `فاتورة #${voucher.invoice_id}` : "على الحساب"}</td></tr>)}</tbody></table></div>}
             </div>
             <footer className="modal-foot">
               <span className="print-status">
@@ -2979,6 +3004,47 @@ function fileToDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("تعذر قراءة ملف الشعار"));
     reader.readAsDataURL(file);
   });
+}
+
+function DeliveredArchiveModal({
+  count,
+  onClose,
+  onReceipt,
+}: {
+  count: number;
+  onClose: () => void;
+  onReceipt: (id: number) => void;
+}) {
+  type ArchiveTicket = Ticket & { delivered_at?: string | null; desk?: { name: string } | null; technician?: { name: string } | null };
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [rows, setRows] = useState<ArchiveTicket[]>([]);
+  const [lastPage, setLastPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const controllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setLoading(true);
+      const searchParam = query.trim() ? `&search=${encodeURIComponent(query.trim())}` : "";
+      void api<{ data: ArchiveTicket[]; current_page: number; last_page: number }>(`/tickets/delivered-archive?page=${page}${searchParam}`, "GET", undefined, false, controller.signal)
+        .then((result) => { if (!controller.signal.aborted) { setRows(result.data); setLastPage(result.last_page); } })
+        .catch((e) => { if (!controller.signal.aborted) console.error(e); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query, page]);
+
+  return <div className="modal-backdrop archive-backdrop"><section className="modal delivered-archive-modal" role="dialog" aria-modal="true">
+    <header className="modal-head"><div><p className="eyebrow">الأرشيف</p><h2>تم التسليم <span className="chip num">{count}</span></h2></div><button className="close-btn" onClick={onClose} aria-label="إغلاق"><X size={18} /></button></header>
+    <div className="modal-body"><div className="search-box archive-search"><Search size={17} /><input className="input" autoFocus placeholder="ابحث برقم الطلب أو العميل أو الهاتف أو الجهاز أو IMEI أو الكود…" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} /></div>
+      {loading ? <div className="kanban-empty">جاري البحث…</div> : rows.length ? <div className="archive-list">{rows.map((ticket) => <article className="archive-row" key={ticket.id}><div><strong>#{ticket.id} · {ticket.customer_name}</strong><span>{ticket.brand} {ticket.model} · {ticket.customer_phone}</span><small>{ticket.delivered_at ? new Date(ticket.delivered_at).toLocaleString("ar-SY") : "—"} · {ticket.technician?.name || "—"}{ticket.desk?.name ? ` · ${ticket.desk.name}` : ""}</small></div><div className="archive-row-side"><strong>{money(Number(ticket.estimated_cost) + Number(ticket.parts_cost))}</strong><code>{ticket.security_code || "••••"}</code><div><button className="btn btn-muted btn-sm" onClick={() => onReceipt(ticket.id)}><Printer size={14} /> إيصال</button>{ticket.tracking_url && <a className="btn btn-muted btn-sm" href={internalTrackingUrl(ticket.tracking_url, ticket.tracking_path)} target="_blank" rel="noopener noreferrer"><QrCode size={14} /> تتبع</a>}</div></div></article>)}</div> : <div className="kanban-empty">لا توجد نتائج مطابقة.</div>}
+      {lastPage > 1 && <div className="archive-pagination"><button className="btn btn-muted btn-sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>السابق</button><span>صفحة {page} من {lastPage}</span><button className="btn btn-muted btn-sm" disabled={page >= lastPage} onClick={() => setPage((value) => value + 1)}>التالي</button></div>}
+    </div>
+  </section></div>;
 }
 
 function TicketKanbanCard({

@@ -22,6 +22,8 @@ export type Ticket = {
   notes?: string;
   estimated_cost: string;
   parts_cost: string;
+  currency?: "SYP" | "USD";
+  exchange_rate?: string | number;
   requested_parts?: Array<{
     inventory_item_id: number;
     name: string;
@@ -56,6 +58,8 @@ export type Part = {
   stock_quantity: number;
   minimum_warning_limit: number;
   unit_cost: string;
+  price_syp: string;
+  price_usd: string;
   sale_price: string;
 };
 export type Cashbox = {
@@ -121,8 +125,10 @@ export type PersonStatement = {
     purchases_usd: number;
     balance_usd: number;
     invoice_count: number;
+    balances?: { SYP: number; USD: number };
   };
   invoices: StatementInvoice[];
+  vouchers?: Array<{ id: number; type: "receipt" | "payment"; reference: string; currency: "SYP" | "USD"; amount: string; notes?: string | null; created_at: string; invoice_id?: number | null }>;
 };
 export type AccountingInvoice = {
   id: number;

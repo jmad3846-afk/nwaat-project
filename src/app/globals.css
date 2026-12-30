@@ -1168,6 +1168,10 @@ input[type="checkbox"] {
 }
 .kanban-column-head > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .kanban-column-head strong { font-size: 13px; white-space: nowrap; }
+.kanban-archive-trigger { cursor: pointer; transition: background 150ms ease, border-color 150ms ease; }
+.kanban-archive-trigger:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); border-color: var(--accent); }
+.kanban-archive-open { width: 100%; padding: 12px; border: 1px dashed var(--line-strong); border-radius: 12px; background: transparent; color: var(--muted); cursor: pointer; }
+.kanban-archive-open:hover { color: var(--accent); border-color: var(--accent); }
 .kanban-column-body { display: flex; flex-direction: column; gap: 9px; padding: 10px; min-height: 270px; }
 .kanban-empty { color: var(--faint); font-size: 12px; text-align: center; padding: 28px 8px; }
 .kanban-warning { display: flex; gap: 5px; align-items: center; padding: 7px 10px; color: var(--warn); font-size: 11px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 22%, transparent); }
@@ -1202,6 +1206,13 @@ input[type="checkbox"] {
 .kanban-ticket-alert span { margin-inline-start: auto; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); padding: 2px 5px; border-radius: 999px; }
 .kanban-ticket-timer { font-family: var(--font-mono), monospace; color: #52b7ff; font-size: 12px; }
 .kanban-ticket-action { color: var(--faint); font-size: 11px; }
+.archive-backdrop { z-index: 20; }
+.delivered-archive-modal { width: min(940px, 100%); }
+.archive-search { margin-bottom: 14px; }
+.archive-list { display: grid; gap: 8px; }
+.archive-row { display: flex; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); }
+.archive-row > div:first-child { min-width: 0; }.archive-row strong, .archive-row span, .archive-row small { display: block; }.archive-row span { margin-top: 5px; color: var(--muted); font-size: 12px; }.archive-row small { margin-top: 5px; color: var(--faint); font-size: 11px; }.archive-row-side { display: grid; justify-items: end; gap: 6px; white-space: nowrap; }.archive-row-side > strong { color: var(--accent); }.archive-row-side code { color: var(--accent-2); letter-spacing: .12em; }.archive-row-side div { display: flex; gap: 5px; }.archive-pagination { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 16px; color: var(--muted); font-size: 12px; }
+@media (max-width: 600px) { .archive-row { flex-direction: column; }.archive-row-side { justify-items: start; }.archive-row-side div { flex-wrap: wrap; } }
 .ticket-card {
   display: flex;
   flex-direction: column;
@@ -2037,10 +2048,24 @@ td strong {
 .tracking-hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: rgb(var(--st-pending)); }
 .tracking-status-awaiting_customer_approval::before { background: rgb(var(--st-approval)); }.tracking-status-awaiting_parts::before { background: rgb(var(--st-parts)); }.tracking-status-in_repair::before { background: rgb(var(--st-repair)); }.tracking-status-ready_for_delivery::before { background: rgb(var(--st-ready)); }
 .tracking-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.tracking-status-badge { display: inline-flex; padding: 6px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+.tracking-status-badge { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 800; box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.18); }
+.tracking-status-icon { display: inline-block; font-size: 16px; line-height: 1; animation: tracking-float 3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tracking-status-icon { animation: none; } }
+@keyframes tracking-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.tracking-status-headline { margin: 18px 0 6px; font-size: clamp(28px, 8vw, 46px); font-weight: 900; letter-spacing: -0.04em; line-height: 1.2; text-align: center; }
+.tracking-hero h2 { margin: 0 0 18px; font-size: clamp(16px, 4.5vw, 22px); font-weight: 700; letter-spacing: -0.02em; color: var(--muted); text-align: center; }
+.tracking-hero h2 span { color: var(--faint); font-weight: 600; }
+.tracking-customer { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-top: 12px; }
+.tracking-customer-row { padding: 14px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-2); }
+.tracking-customer-row small, .tracking-customer-row strong { display: block; }
+.tracking-customer-row small { color: var(--faint); font-size: 10px; }
+.tracking-customer-row strong { margin-top: 7px; font-size: 15px; color: var(--text); }
+.tracking-offers-card { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-2); }
+.tracking-offers-card h2 { font-size: 15px; margin: 0 0 9px; }
+.tracking-offers-card p { color: var(--muted); line-height: 1.8; white-space: pre-line; margin: 0; }
 .tracking-reference { color: var(--faint); font-family: var(--font-mono), monospace; font-size: 11px; }
 .tracking-hero h1 { margin: 20px 0 22px; font-size: clamp(24px, 7vw, 36px); letter-spacing: -.04em; }.tracking-hero h1 span { color: var(--muted); font-weight: 600; }
-.tracking-stepper { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
+.tracking-stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
 .tracking-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--faint); font-size: 10px; text-align: center; }
 .tracking-step::before { content: ""; position: absolute; top: 12px; right: 50%; width: 100%; height: 2px; background: var(--line); z-index: 0; }.tracking-step:first-child::before { display: none; }
 .tracking-step i { z-index: 1; display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--panel); font-style: normal; font-weight: 800; }
@@ -2048,7 +2073,7 @@ td strong {
 .tracking-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 12px; }.tracking-summary > div { min-width: 0; padding: 14px 12px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-2); }.tracking-summary small, .tracking-summary strong { display: block; }.tracking-summary small { color: var(--faint); font-size: 10px; }.tracking-summary strong { margin-top: 7px; font-size: 13px; }.tracking-summary > div:first-child strong { color: var(--accent); }.tracking-timer-live strong { color: rgb(var(--st-repair)); font-family: var(--font-mono), monospace; }
 .tracking-gallery { margin-top: 18px; }.tracking-gallery h2 { font-size: 15px; margin: 0 0 9px; }.tracking-gallery > div { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }.tracking-gallery img { width: 100%; height: 150px; object-fit: cover; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-2); }
 .tracking-details { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel-2); }.tracking-details summary { cursor: pointer; font-weight: 800; }.tracking-details p { color: var(--muted); white-space: pre-line; line-height: 1.8; }.tracking-footer-card { margin-top: 18px; padding: 16px; color: var(--faint); border-top: 1px solid var(--line); text-align: center; white-space: pre-line; }
-@media (max-width: 480px) { .tracking-page { padding-inline: 10px; }.tracking-header { align-items: flex-start; }.tracking-contact { flex-direction: column; }.tracking-hero { padding: 16px 14px; }.tracking-step span { font-size: 9px; }.tracking-summary { grid-template-columns: 1fr; }.tracking-summary > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; }.tracking-summary strong { margin-top: 0; text-align: left; }.tracking-gallery img { height: 125px; } }
+@media (max-width: 480px) { .tracking-page { padding-inline: 10px; }.tracking-header { align-items: flex-start; }.tracking-contact { flex-direction: column; }.tracking-hero { padding: 16px 14px; }.tracking-step span { font-size: 9px; }.tracking-summary { grid-template-columns: 1fr; }.tracking-summary > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; }.tracking-summary strong { margin-top: 0; text-align: left; }.tracking-customer { grid-template-columns: 1fr; }.tracking-gallery img { height: 125px; } }
 .progress-bar {
   display: block;
   height: 100%;
