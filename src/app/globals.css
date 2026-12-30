@@ -2362,8 +2362,9 @@ td strong {
     color: #111;
     display: flex !important;
     flex-direction: column;
+    align-items: center;
+    gap: 6px;
     width: 80mm;
-    gap: 0;
     padding: 0;
     margin: 0;
   }
@@ -2418,14 +2419,24 @@ td strong {
     height: 42px;
   }
   .receipt-paper .receipt-code {
-    margin-top: 5px;
+    clear: both !important;
+    position: relative !important;
+    transform: none !important;
+    margin-top: 8px !important;
     font-size: 42px !important;
     line-height: 1.1 !important;
     letter-spacing: 0.16em;
   }
+  .receipt-code-second {
+    display: none !important;
+  }
   .receipt-paper svg {
+    display: block !important;
     width: 170px !important;
     height: 170px !important;
+    margin: 0 auto 8px !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
   .receipt-paper:last-child {
     page-break-after: auto;

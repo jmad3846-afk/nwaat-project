@@ -76,11 +76,11 @@ export async function printTsplViaQz(receipt: TsplReceipt): Promise<string> {
     }
   }
 
-  // 4-digit code (large, centered) — first copy, well below QR (y=210)
-  lines.push(`TEXT 176,210,"4",0,3,3,"${code}"`);
+  // 4-digit code (large, centered) — first copy, clear of the QR (y=230)
+  lines.push(`TEXT 176,300,"4",0,3,3,"${code}"`);
 
-  // 4-digit code (large, centered) — second copy, one under the other (y=330)
-  lines.push(`TEXT 176,330,"4",0,3,3,"${code}"`);
+  // 4-digit code (large, centered) — second copy, stacked below (y=400)
+  lines.push(`TEXT 176,400,"4",0,3,3,"${code}"`);
 
   lines.push("PRINT 1");
 
